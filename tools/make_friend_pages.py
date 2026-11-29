@@ -6,7 +6,7 @@ Run from the repo root: python3 tools/make_friend_pages.py
 """
 import os, re
 
-FRIENDS = [("adam", "Adam"), ("ryann", "Ryann"), ("joe", "Joe"), ("chris", "Chris")]
+FRIENDS = [("adam", "Adam"), ("ryan", "Ryan"), ("joe", "Joe"), ("chris", "Chris")]
 src = open("index.html", encoding="utf-8").read()
 
 def rep(s, old, new, count=1):

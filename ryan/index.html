@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Ryann’s Sports Scores</title>
+<title>Ryan’s Sports Scores</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap">
@@ -219,7 +219,7 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
 <body>
 <header class="bar">
   <div class="bar-in">
-    <a class="brand" href="#home"><i></i>Ryann’s Scores</a>
+    <a class="brand" href="#home"><i></i>Ryan’s Scores</a>
     <nav class="tabs" aria-label="Leagues">
       <a class="tab" href="#nfl">NFL</a>
       <a class="tab" href="#nba">NBA</a>
@@ -239,7 +239,7 @@ const LEAGUES = {
   nhl: { sport: "hockey", league: "nhl", label: "NHL" },
   mlb: { sport: "baseball", league: "mlb", label: "MLB" },
 };
-const PAGE = { key: "ryann", owner: "Ryann" };
+const PAGE = { key: "ryan", owner: "Ryan" };
 const TKEY = "ss:" + PAGE.key + ":teams";
 let TEAMS = {};
 function loadTeams() {
@@ -369,7 +369,7 @@ main.addEventListener("click", e => {
 /* ---------- Home: my teams at a glance ---------- */
 async function homeView(t) {
   refresh = () => homeView(t);
-  main.innerHTML = `<div class="head"><h1>Ryann’s teams</h1><span class="sub">Tap a team for its live game or last result</span></div>` + loading(4);
+  main.innerHTML = `<div class="head"><h1>Ryan’s teams</h1><span class="sub">Tap a team for its live game or last result</span></div>` + loading(4);
   const results = await Promise.all(Object.keys(TEAMS).map(k => findTeamGame(k).catch(() => null)));
   if (t !== token) return;
   let live = false;
@@ -379,7 +379,7 @@ async function homeView(t) {
     if (r.state === "in") live = true;
     return gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game"));
   });
-  main.innerHTML = `<div class="head"><h1>Ryann’s teams</h1><span class="sub">Tap a team for its live game or last result</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
+  main.innerHTML = `<div class="head"><h1>Ryan’s teams</h1><span class="sub">Tap a team for its live game or last result</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
   later(() => homeView(t), live ? 30000 : 180000);
 }
 
