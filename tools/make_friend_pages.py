@@ -13,7 +13,7 @@ root = re.sub(r'const BUILD = "[^"]*";', f'const BUILD = "{STAMP}";', root, coun
 open("index.html", "w", encoding="utf-8").write(root)
 json.dump({"v": STAMP}, open("version.json", "w"))
 
-FRIENDS = [("adam", "Adam"), ("ryan", "Ryan"), ("joe", "Joe"), ("chris", "Chris")]
+FRIENDS = [("adam", "Adam"), ("ryan", "Ryan"), ("joe", "Joe"), ("chris", "Chris"), ("terry", "Terry")]
 src = open("index.html", encoding="utf-8").read()
 
 def rep(s, old, new, count=1):
