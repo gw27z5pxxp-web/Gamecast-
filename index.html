@@ -512,20 +512,33 @@ async function lookupTeam(key, bg) {
   const mine = e => (e.competitions?.[0]?.competitors || []).some(c => (T.id && String(c.team?.id) === String(T.id)) || (ab && String(c.team?.abbreviation || "").toUpperCase() === ab));
   const byDate = (x, y) => new Date(x.date) - new Date(y.date);
   const past = d => (d?.events || []).filter(mine).filter(e => stateOf(e) === "post");
-  // Today, the next 10 days and the last 14 days all at once.
-  const [today, ahead, back] = await Promise.all([
-    scoreboard(lg, "", 10000, bg).catch(() => null),
-    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`, 300000, bg).catch(() => null),
-    scoreboard(lg, `?dates=${ymd(-14)}-${ymd(-1)}&limit=600`, 300000, bg).catch(() => null),
-  ]);
-  if (!today && !ahead && !back) throw new Error("Load failed");
+  // Everything starts at once. Single-day lookups for the last 4 days race the 14-day range,
+  // so a slow or refused range request can't hold the page up.
+  const wait = ms => new Promise(r => setTimeout(() => r(null), ms));
+  const todayP = scoreboard(lg, "", 10000, bg).catch(() => null);
+  const aheadP = scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`, 300000, bg).catch(() => null);
+  const backP = scoreboard(lg, `?dates=${ymd(-14)}-${ymd(-1)}&limit=600`, 300000, bg).catch(() => null);
+  const singlesP = Promise.all([1, 2, 3, 4].map(d => scoreboard(lg, `?dates=${ymd(-d)}`, 300000, bg).catch(() => null)));
+  const today = await todayP;
   const t0 = (today?.events || []).filter(mine);
   const liveEv = t0.find(e => stateOf(e) === "in");
   if (liveEv) return { state: "in", event: liveEv };
-  const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
-  let done = past(today).concat(past(back));
+  const firstFound = sources => new Promise(res => {
+    let left = sources.length;
+    sources.forEach(p => p.then(list => { if (list.length) res(list); else if (--left === 0) res([]); }, () => { if (--left === 0) res([]); }));
+  });
   const lastKey = "gc:lastgame:" + lg + ":" + (T.id || ab);
-  if (!done.length) { try { const saved = JSON.parse(store.get(lastKey) || "null"); if (saved?.id) { done = [saved]; remember([saved]); } } catch (e) {} }
+  let saved = null;
+  try { saved = JSON.parse(store.get(lastKey) || "null"); } catch (e) {}
+  let done = past(today);
+  if (!done.length) done = (await Promise.race([
+    firstFound([singlesP.then(arr => arr.flatMap(past)), backP.then(past)]),
+    wait(saved?.id ? 3500 : 12000),
+  ])) || [];
+  if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
+  const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(1500)]);
+  const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
   // Offseason: look further back, ten weeks per round, all weeks in a round at once.
   for (let round = 0; !done.length && round < 3; round++) {
     const weeks = Array.from({ length: 10 }, (_, i) => 2 + round * 10 + i);
@@ -792,7 +805,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261129232920";
+const BUILD = "20261129233208";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
