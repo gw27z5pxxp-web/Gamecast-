@@ -52,7 +52,6 @@ const isMyTeam = (lg, tm) => Object.values(TEAMS).some(t => t.lg === lg && (t.id
 '''
     s = re.sub(r"const TEAMS = \{.*?\n\};\nconst MY_ABBR = [^\n]*\n", lambda m: teams_js, s, count=1, flags=re.S)
     s = rep(s, "[a, h].some(x => x.team?.abbreviation === MY_ABBR[lg])", "[a, h].some(x => isMyTeam(lg, x.team))")
-    s = rep(s, 'getJSON(base(lg) + "/teams/" + T.abbr)', 'getJSON(base(lg) + "/teams/" + (T.id || T.abbr.toLowerCase()))')
     s = rep(s, "const abbr = MY_ABBR[lg];", "const abbr = T.abbr;")
     s = rep(s, "c.team?.abbreviation === abbr ||", "(abbr && c.team?.abbreviation === abbr) ||")
     s = rep(s, 'store.get("gc:last")', 'store.get("ss:" + PAGE.key + ":last")')

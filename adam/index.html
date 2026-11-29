@@ -213,6 +213,11 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
 .skel { height: 118px; border-radius: 10px; background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: sh 1.2s infinite linear; border: 1px solid var(--line); }
 @keyframes sh { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.lbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 25; height: 4px; margin-top: 0; background: var(--line); overflow: hidden; }
+.bar + .lbar { margin-top: 0; }
+.lbar i { display: block; height: 100%; width: 40%; background: var(--live); border-radius: 2px; animation: lb 1.1s ease-in-out infinite; }
+@keyframes lb { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) { .lbar i { animation: none; width: 100%; opacity: .6; } }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -229,6 +234,7 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
     <nav class="chips" id="chips" aria-label="My teams"></nav>
   </div>
 </header>
+<div id="lbar" class="lbar" role="progressbar" aria-label="Loading scores" hidden><i></i></div>
 <main id="main" aria-live="polite"></main>
 
 <script>
@@ -284,7 +290,14 @@ function getJSON(url) {
   p.catch(() => memo.delete(url));
   return p;
 }
+let inflight = 0;
+const lbar = document.getElementById("lbar");
+function busy(d) { inflight = Math.max(0, inflight + d); lbar.hidden = inflight === 0; }
 async function fetchJSON(url) {
+  busy(1);
+  try { return await fetchVia(url); } finally { busy(-1); }
+}
+async function fetchVia(url) {
   let lastErr;
   for (let n = 0; n < ROUTES.length; n++) {
     const i = (routeIdx + n) % ROUTES.length;
@@ -502,9 +515,12 @@ function broadcastOf(c) {
 /* ---------- Team: live game, else last game ---------- */
 async function findTeamGame(key) {
   const T = TEAMS[key], lg = T.lg;
-  const [sb, info] = await Promise.all([
+  const ref = T.id || String(T.abbr).toLowerCase();
+  const sched = q => getJSON(base(lg) + "/teams/" + ref + "/schedule" + q).catch(() => null);
+  const [sb, info, s1, s2] = await Promise.all([
     getJSON(base(lg) + "/scoreboard").catch(() => null),
-    getJSON(base(lg) + "/teams/" + (T.id || T.abbr.toLowerCase())).catch(() => null),
+    getJSON(base(lg) + "/teams/" + ref).catch(() => null),
+    sched(""), sched("?seasontype=3"),
   ]);
   if (!sb && !info) throw new Error("Load failed");
   const team = info?.team || {};
@@ -515,13 +531,13 @@ async function findTeamGame(key) {
   if (today && today.status?.type?.state === "in") return { state: "in", event: today, team };
   if (next && (next.competitions?.[0]?.status || next.status)?.type?.state === "in") return { state: "in", event: next, team };
   // Last completed game: check regular season + postseason, this season and last.
-  const id = team.id || "";
+  const id = team.id || ref;
   const y = new Date().getFullYear();
   const seen = new Map();
   const isDone = e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date();
   const pull = async qs => (id ? await Promise.all(qs.map(q => getJSON(base(lg) + "/teams/" + id + "/schedule" + q).catch(() => null))) : [])
     .forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
-  await pull(["", "?seasontype=3"]);
+  [s1, s2].forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
   if (![...seen.values()].some(isDone)) await pull([`?season=${y - 1}`, `?season=${y - 1}&seasontype=3`]);
   const done = [...seen.values()].filter(e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date())
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -535,7 +551,7 @@ async function findTeamGame(key) {
 async function teamView(key, t, quiet) {
   refresh = () => teamView(key, t, true);
   const T = TEAMS[key];
-  if (!quiet) main.innerHTML = `<div class="head"><h1>${esc(T.name)}</h1><span class="sub">Finding the live game or last result…</span></div>` + loading(2);
+  if (!quiet) main.innerHTML = `<div class="head"><h1>${esc(T.name)}</h1><span class="sub">Finding the live game or last result…</span></div>` + loading(1);
   let r;
   try { r = await findTeamGame(key); } catch (err) { if (t === token) showError(err, () => teamView(key, t)); return; }
   if (t !== token) return;
@@ -548,7 +564,8 @@ async function teamView(key, t, quiet) {
     banner = `<div class="banner"><span>Next ${esc(T.name)} game: <strong>${esc(fmtWhen(r.event.date))}</strong>. This page switches to live when it starts.</span></div>`;
   }
   const eventId = r.event.id;
-  await gameView(T.lg, eventId, t, { banner, quiet, back: null, again: () => teamView(key, t, true), team: key });
+  if (!quiet) main.innerHTML = banner + `<div class="grid">${gameCard(T.lg, r.event, "#game-" + T.lg + "-" + eventId)}</div><p class="stamp" style="margin-top:12px">Loading plays and box score…</p>`;
+  await gameView(T.lg, eventId, t, { banner, quiet: true, back: null, again: () => teamView(key, t, true), team: key });
 }
 
 /* ---------- Gamecast ---------- */
