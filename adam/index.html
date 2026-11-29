@@ -280,7 +280,8 @@ const ROUTES = [
   u => "https://corsproxy.io/?url=" + encodeURIComponent(u),
   u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
 ];
-let routeIdx = Number(store.get("gc:route")) || 0;
+const kindOf = url => (url.match(/\/(scoreboard|summary|teams)\b/) || [])[1] || "other";
+const routeFor = {};
 const memo = new Map();
 function getJSON(url) {
   const hit = memo.get(url);
@@ -299,18 +300,21 @@ async function fetchJSON(url) {
 }
 async function fetchVia(url) {
   let lastErr;
+  const kind = kindOf(url);
+  const routeIdx = routeFor[kind] ?? (Number(store.get("gc:route:" + kind)) || 0);
   for (let n = 0; n < ROUTES.length; n++) {
     const i = (routeIdx + n) % ROUTES.length;
     try {
       const ac = new AbortController();
-      const tm = setTimeout(() => ac.abort(), n === 0 ? 6000 : 8000);
+      const tm = setTimeout(() => ac.abort(), n === 0 ? 6000 : 7000);
       let j;
       try {
         const r = await fetch(ROUTES[i](url), { cache: "no-store", signal: ac.signal });
         if (!r.ok) throw new Error("ESPN answered " + r.status);
         j = await r.json();
       } finally { clearTimeout(tm); }
-      if (i !== routeIdx) { routeIdx = i; store.set("gc:route", String(i)); }
+      if (i !== routeIdx) store.set("gc:route:" + kind, String(i));
+      routeFor[kind] = i;
       return j;
     } catch (e) { lastErr = e; }
   }
@@ -461,7 +465,7 @@ async function leagueView(lg, t, quiet) {
   if (!quiet) main.innerHTML = `<div class="head"><h1>${L.label} Scoreboard</h1></div>` + loading();
   let data;
   const url = base(lg) + "/scoreboard" + (dayOffset && lg !== "nfl" ? "?dates=" + ymd(dayOffset) : "");
-  try { data = await getJSON(url); } catch (err) { if (t === token) showError(err, () => leagueView(lg, t)); return; }
+  try { data = await getJSON(url); remember(data.events); } catch (err) { if (t === token) showError(err, () => leagueView(lg, t)); return; }
   if (t !== token) return;
   const rank = s => s === "in" ? 0 : s === "pre" ? 1 : 2;
   const evs = (data.events || []).slice().sort((a, b) => rank(a.status?.type?.state) - rank(b.status?.type?.state) || new Date(a.date) - new Date(b.date));
@@ -513,39 +517,36 @@ function broadcastOf(c) {
 }
 
 /* ---------- Team: live game, else last game ---------- */
+// Uses only ESPN's scoreboard feed: today, the next 10 days, then week by week back
+// until the team's last finished game turns up.
+const eventCache = new Map();
+function remember(evs) { (evs || []).forEach(e => eventCache.set(String(e.id), e)); }
+async function scoreboard(lg, q) { const d = await getJSON(base(lg) + "/scoreboard" + (q || "")); remember(d.events); return d; }
+const stateOf = e => (e.status || e.competitions?.[0]?.status)?.type?.state;
 async function findTeamGame(key) {
   const T = TEAMS[key], lg = T.lg;
-  const ref = T.id || String(T.abbr).toLowerCase();
-  const sched = q => getJSON(base(lg) + "/teams/" + ref + "/schedule" + q).catch(() => null);
-  const [sb, info, s1, s2] = await Promise.all([
-    getJSON(base(lg) + "/scoreboard").catch(() => null),
-    getJSON(base(lg) + "/teams/" + ref).catch(() => null),
-    sched(""), sched("?seasontype=3"),
+  const ab = String(T.abbr || "").toUpperCase();
+  const mine = e => (e.competitions?.[0]?.competitors || []).some(c => (T.id && String(c.team?.id) === String(T.id)) || (ab && String(c.team?.abbreviation || "").toUpperCase() === ab));
+  const byDate = (x, y) => new Date(x.date) - new Date(y.date);
+  const [today, ahead] = await Promise.all([
+    scoreboard(lg).catch(() => null),
+    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`).catch(() => null),
   ]);
-  if (!sb && !info) throw new Error("Load failed");
-  const team = info?.team || {};
-  const abbr = T.abbr;
-  const isMine = e => (e.competitions?.[0]?.competitors || []).some(c => (abbr && c.team?.abbreviation === abbr) || (team.id && c.team?.id === team.id));
-  const today = (sb?.events || []).find(isMine);
-  const next = team.nextEvent?.[0];
-  if (today && today.status?.type?.state === "in") return { state: "in", event: today, team };
-  if (next && (next.competitions?.[0]?.status || next.status)?.type?.state === "in") return { state: "in", event: next, team };
-  // Last completed game: check regular season + postseason, this season and last.
-  const id = team.id || ref;
-  const y = new Date().getFullYear();
-  const seen = new Map();
-  const isDone = e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date();
-  const pull = async qs => (id ? await Promise.all(qs.map(q => getJSON(base(lg) + "/teams/" + id + "/schedule" + q).catch(() => null))) : [])
-    .forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
-  [s1, s2].forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
-  if (![...seen.values()].some(isDone)) await pull([`?season=${y - 1}`, `?season=${y - 1}&seasontype=3`]);
-  const done = [...seen.values()].filter(e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date())
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
-  const todayPre = today && today.status?.type?.state === "pre" ? today : null;
-  const upcoming = todayPre || (next && (next.competitions?.[0]?.status || next.status)?.type?.state === "pre" ? next : null);
-  if (done[0]) return { state: "post", event: done[0], team, upcoming };
-  if (upcoming) return { state: "pre", event: upcoming, team, upcoming };
-  return { state: null, event: null, team };
+  if (!today && !ahead) throw new Error("Load failed");
+  const t0 = (today?.events || []).filter(mine);
+  const liveEv = t0.find(e => stateOf(e) === "in");
+  if (liveEv) return { state: "in", event: liveEv };
+  const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  let done = t0.filter(e => stateOf(e) === "post");
+  for (let w = 0; !done.length && w < 30; w++) {
+    const d = await scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=500`).catch(() => null);
+    if (!d) break;
+    done = (d.events || []).filter(mine).filter(e => stateOf(e) === "post");
+  }
+  done.sort((x, y) => byDate(y, x));
+  if (done[0]) return { state: "post", event: done[0], upcoming };
+  if (upcoming) return { state: "pre", event: upcoming, upcoming };
+  return { state: null, event: null };
 }
 
 async function teamView(key, t, quiet) {
@@ -574,11 +575,17 @@ async function gameView(lg, id, t, opts) {
   if (!opts.quiet) main.innerHTML = loading(2);
   let s, sbEv = null;
   try { s = await getJSON(base(lg) + "/summary?event=" + id); }
-  catch (err) { if (t === token) showError(err, () => gameView(lg, id, t, opts)); return; }
+  catch (err) {
+    const ev = eventCache.get(String(id));
+    if (!ev) { if (t === token) showError(err, () => gameView(lg, id, t, opts)); return; }
+    const c = ev.competitions?.[0] || {};
+    s = { header: { competitions: [{ ...c, status: ev.status || c.status, date: ev.date }] } };
+    sbEv = ev;
+  }
   const comp = s.header?.competitions?.[0] || {};
   const state = comp.status?.type?.state;
   if (state === "in") {
-    try { const sb = await getJSON(base(lg) + "/scoreboard"); sbEv = (sb.events || []).find(e => String(e.id) === String(id)) || null; } catch (e) {}
+    try { const sb = await scoreboard(lg); sbEv = (sb.events || []).find(e => String(e.id) === String(id)) || null; } catch (e) {}
   }
   if (t !== token) return;
   const open = new Set([...main.querySelectorAll("details[open]")].map(d => d.dataset.k));
