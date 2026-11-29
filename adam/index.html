@@ -10,7 +10,7 @@
 <title>Adam’s Sports Scores</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: sticky broadcast bar (leagues + team hot links), then a scoreboard grid or a gamecast (scorebug, then two columns of live detail). */
 :root {
@@ -304,27 +304,41 @@ function busy(d) {
   lstat.classList.toggle("done", done);
 }
 function fetchJSON(url) { return fetchVia(url); }
-async function fetchVia(url) {
-  let lastErr;
+// Start with the route that worked last time. If it hasn't answered in 2.5 s (or fails),
+// start the next one alongside it, and take whichever answers first.
+function fetchVia(url) {
   const kind = kindOf(url);
-  const routeIdx = routeFor[kind] ?? (Number(store.get("gc:route:" + kind)) || 0);
-  for (let n = 0; n < ROUTES.length; n++) {
-    const i = (routeIdx + n) % ROUTES.length;
-    try {
+  const pref = routeFor[kind] ?? (Number(store.get("gc:route:" + kind)) || 0);
+  const order = [pref, ...ROUTES.map((_, i) => i).filter(i => i !== pref)];
+  return new Promise((resolve, reject) => {
+    let settled = false, started = 0, failed = 0, hedge = null, lastErr = null;
+    const ctrls = [];
+    const finish = () => { settled = true; clearTimeout(hedge); clearTimeout(cap); };
+    const cap = setTimeout(() => { if (settled) return; finish(); ctrls.forEach(c => c.abort()); reject(lastErr || new Error("Load failed")); }, 14000);
+    const start = () => {
+      if (settled || started >= order.length) return;
+      const i = order[started++];
       const ac = new AbortController();
-      const tm = setTimeout(() => ac.abort(), n === 0 ? 6000 : 7000);
-      let j;
-      try {
-        const r = await fetch(ROUTES[i](url), { cache: "no-store", signal: ac.signal });
-        if (!r.ok) throw new Error("ESPN answered " + r.status);
-        j = await r.json();
-      } finally { clearTimeout(tm); }
-      if (i !== routeIdx) store.set("gc:route:" + kind, String(i));
-      routeFor[kind] = i;
-      return j;
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr || new Error("Load failed");
+      ctrls.push(ac);
+      clearTimeout(hedge);
+      hedge = setTimeout(start, 2500);
+      fetch(ROUTES[i](url), { cache: "no-store", signal: ac.signal })
+        .then(r => { if (!r.ok) throw new Error("ESPN answered " + r.status); return r.json(); })
+        .then(j => {
+          if (settled) return;
+          finish(); ctrls.forEach(c => { if (c !== ac) c.abort(); });
+          if (routeFor[kind] !== i) { routeFor[kind] = i; store.set("gc:route:" + kind, String(i)); }
+          resolve(j);
+        })
+        .catch(e => {
+          if (settled) return;
+          failed++; lastErr = e;
+          if (started < order.length) start();
+          else if (failed >= started) { finish(); reject(e); }
+        });
+    };
+    start();
+  });
 }
 function later(fn, ms) { clearTimeout(timer); if (ms) timer = setTimeout(fn, ms); }
 function ymd(offset) {
@@ -558,6 +572,8 @@ async function lookupTeam(key, bg) {
   if (liveEv) return { state: "in", event: liveEv };
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
   let done = past(today).concat(past(back));
+  const lastKey = "gc:lastgame:" + lg + ":" + (T.id || ab);
+  if (!done.length) { try { const saved = JSON.parse(store.get(lastKey) || "null"); if (saved?.id) { done = [saved]; remember([saved]); } } catch (e) {} }
   // Offseason: look further back, ten weeks per round, all weeks in a round at once.
   for (let round = 0; !done.length && round < 3; round++) {
     const weeks = Array.from({ length: 10 }, (_, i) => 2 + round * 10 + i);
@@ -566,15 +582,24 @@ async function lookupTeam(key, bg) {
     done = res.flatMap(past);
   }
   done.sort((x, y) => byDate(y, x));
+  if (done[0]) store.set(lastKey, JSON.stringify(done[0]));
   if (done[0]) return { state: "post", event: done[0], upcoming };
   if (upcoming) return { state: "pre", event: upcoming, upcoming };
   return { state: null, event: null };
 }
 // Look up every saved team in the background after the page opens, so tapping one is instant.
 function prefetchTeams() {
-  Object.keys(TEAMS).forEach((k, i) => setTimeout(() => {
-    findTeamGame(k, 60000, true).then(r => { if (r?.event && r.state !== "in") getJSON(base(TEAMS[k].lg) + "/summary?event=" + r.event.id, 600000, true).catch(() => {}); }).catch(() => {});
-  }, 800 + i * 300));
+  const keys = Object.keys(TEAMS);
+  const idle = () => new Promise(res => { const w = () => (inflight === 0 ? res() : setTimeout(w, 400)); setTimeout(w, 1200); });
+  (async () => {
+    for (const k of keys) {
+      await idle();
+      try {
+        const r = await findTeamGame(k, 60000, true);
+        if (r?.event && r.state !== "in") await getJSON(base(TEAMS[k].lg) + "/summary?event=" + r.event.id, 600000, true).catch(() => {});
+      } catch (e) {}
+    }
+  })();
 }
 
 async function teamView(key, t, quiet) {
@@ -816,7 +841,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261129232710";
+const BUILD = "20261129232920";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
