@@ -211,6 +211,19 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 .lstat { font: 600 12px/1 var(--body); letter-spacing: .02em; color: var(--load); }
 .lstat.done { color: var(--loaded); }
+.seg { display: inline-flex; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg a { padding: 8px 16px; font: 700 14px/1 var(--display); letter-spacing: .08em; text-transform: uppercase; text-decoration: none; color: var(--muted); }
+.seg a + a { border-left: 1px solid var(--line); }
+.seg a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+.divs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.dchip { border: 1px solid var(--line); background: var(--surface); padding: 7px 11px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; }
+.dchip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+table.stand td:first-child { min-width: 150px; }
+.stand .tm { display: inline-flex; align-items: center; gap: 8px; }
+.stand .rk { color: var(--muted); width: 1.4em; display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+.logo.sm { width: 20px; height: 20px; }
+.stand tr.fav td { font-weight: 700; }
+.stand tr.fav td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -267,7 +280,7 @@ const ROUTES = [
   u => "https://corsproxy.io/?url=" + encodeURIComponent(u),
   u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
 ];
-const kindOf = url => (url.match(/\/(scoreboard|summary|teams)\b/) || [])[1] || "other";
+const kindOf = url => (url.match(/\/(scoreboard|summary|teams|standings)\b/) || [])[1] || "other";
 const routeFor = {};
 const memo = new Map();
 // bg = background prefetch: it doesn't switch the status to "Loading…".
@@ -384,9 +397,11 @@ function route() {
   const q = !!cached;
   let h = location.hash.slice(1);
   if (!h) h = store.get("gc:last") || "home";
+  const sv = h.match(/^(nfl|nba|nhl|mlb)-standings$/);
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("gc:last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)$/);
-  setActive(g ? g[1] : h);
+  setActive(g ? g[1] : sv ? sv[1] : h);
+  if (sv) return standingsView(sv[1], t, q);
   if (h === "home") return homeView(t, q);
   if (LEAGUES[h]) return leagueView(h, t, q);
   if (TEAMS[h]) return teamView(h, t, q);
@@ -431,11 +446,83 @@ async function homeView(t, quiet) {
   later(() => homeView(t, true), live ? 30000 : 180000);
 }
 
+/* ---------- Games / Standings switch ---------- */
+function segNav(lg, on) {
+  return `<nav class="seg" aria-label="${LEAGUES[lg].label} views"><a href="#${lg}"${on === "games" ? ' aria-current="page"' : ""}>Games</a><a href="#${lg}-standings"${on === "standings" ? ' aria-current="page"' : ""}>Standings</a></nav>`;
+}
+
+/* ---------- Standings ---------- */
+const STAND_COLS = {
+  nfl: ["wins", "losses", "ties", "winPercent", "pointsFor", "pointsAgainst", "differential", "streak"],
+  nba: ["wins", "losses", "winPercent", "gamesBehind", "streak"],
+  nhl: ["gamesPlayed", "wins", "losses", "otLosses", "points", "pointsFor", "pointsAgainst", "streak"],
+  mlb: ["wins", "losses", "winPercent", "gamesBehind", "streak"],
+};
+const STAND_LABEL = { wins: "W", losses: "L", ties: "T", winPercent: "PCT", pointsFor: "PF", pointsAgainst: "PA", differential: "DIFF",
+  streak: "STRK", gamesBehind: "GB", gamesPlayed: "GP", otLosses: "OTL", points: "PTS" };
+let standState = null;
+function divisionsOf(d) {
+  const out = [];
+  const walk = (n, conf) => {
+    if (n.standings?.entries?.length) out.push({ name: n.name || n.abbreviation || "Division", conf, entries: n.standings.entries });
+    (n.children || []).forEach(c => walk(c, n === d ? (c.name || "") : conf));
+  };
+  walk(d, "");
+  return out;
+}
+const statOf = (e, name) => (e.stats || []).find(x => x.name === name && x.displayValue != null);
+function myDivision(lg, divs) {
+  const favs = Object.values(TEAMS).filter(t => t.lg === lg);
+  for (const f of favs) {
+    const i = divs.findIndex(dv => dv.entries.some(e => (f.id && String(e.team?.id) === String(f.id)) || String(e.team?.abbreviation || "").toUpperCase() === String(f.abbr || "").toUpperCase()));
+    if (i >= 0) return i;
+  }
+  const east = divs.findIndex(dv => /east|atlantic/i.test(dv.name));
+  return east >= 0 ? east : 0;
+}
+function drawStandings() {
+  const { lg, divs, i } = standState;
+  const dv = divs[i];
+  const favs = Object.values(TEAMS).filter(t => t.lg === lg);
+  const fav = e => favs.some(f => (f.id && String(e.team?.id) === String(f.id)) || String(e.team?.abbreviation || "").toUpperCase() === String(f.abbr || "").toUpperCase());
+  let cols = STAND_COLS[lg].filter(n => dv.entries.some(e => statOf(e, n)));
+  if (!cols.length) cols = (dv.entries[0]?.stats || []).filter(x => x.displayValue != null).slice(0, 6).map(x => x.name);
+  const num = (e, n) => Number(statOf(e, n)?.value ?? NaN);
+  const key = lg === "nhl" ? "points" : "winPercent";
+  const rows = dv.entries.slice().sort((a, b) => (num(b, key) - num(a, key)) || (num(b, "wins") - num(a, "wins")));
+  const label = n => (lg === "nhl" && n === "pointsFor") ? "GF" : (lg === "nhl" && n === "pointsAgainst") ? "GA" : (STAND_LABEL[n] || statOf(dv.entries[0], n)?.abbreviation || n);
+  const chips = divs.map((d, k) => `<button type="button" class="dchip"${k === i ? ' aria-pressed="true"' : ' aria-pressed="false"'} data-act="div" data-i="${k}">${esc(d.name)}</button>`).join("");
+  const table = `<div class="panel"><h2>${esc(dv.name)}</h2><div class="scroll"><table class="stand"><thead><tr><th>Team</th>${cols.map(c => `<th>${esc(label(c))}</th>`).join("")}</tr></thead><tbody>${rows.map((e, r) =>
+    `<tr${fav(e) ? ' class="fav"' : ""}><td><span class="tm"><span class="rk">${r + 1}</span>${logoImg(e.team, "logo sm")}<span>${esc(e.team?.shortDisplayName || e.team?.displayName || e.team?.abbreviation)}</span></span></td>${cols.map(c => `<td>${esc(statOf(e, c)?.displayValue ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+  main.innerHTML = segNav(lg, "standings") + `<div class="head"><h1>${LEAGUES[lg].label} Standings</h1><span class="spacer"></span>${stamp(0)}</div><div class="divs" role="group" aria-label="Divisions">${chips}</div>${table}${srcNote()}`;
+}
+async function standingsView(lg, t, quiet) {
+  refresh = () => standingsView(lg, t, true);
+  if (!quiet) main.innerHTML = segNav(lg, "standings") + `<div class="head"><h1>${LEAGUES[lg].label} Standings</h1></div>` + loading(1);
+  let d;
+  try { d = await getJSON(API.replace("/site/v2/", "/v2/") + LEAGUES[lg].sport + "/" + LEAGUES[lg].league + "/standings?level=3", 300000); }
+  catch (err) { if (t === token) showError(err, () => standingsView(lg, t)); return; }
+  if (t !== token) return;
+  const divs = divisionsOf(d);
+  if (!divs.length) { main.innerHTML = segNav(lg, "standings") + `<div class="msg"><strong>No standings yet</strong>ESPN has no ${LEAGUES[lg].label} standings right now.</div>`; return; }
+  const keep = quiet && standState?.lg === lg && standState.divs.length === divs.length ? standState.i : myDivision(lg, divs);
+  standState = { lg, divs, i: keep };
+  drawStandings();
+  if (keep === myDivision(lg, divs)) saveView();
+  later(() => standingsView(lg, t, true), 600000);
+}
+main.addEventListener("click", e => {
+  const b = e.target.closest('[data-act="div"]');
+  if (!b || !standState) return;
+  standState.i = Number(b.dataset.i) || 0;
+  drawStandings();
+});
+
 /* ---------- League scoreboard ---------- */
 async function leagueView(lg, t, quiet) {
   refresh = () => leagueView(lg, t, true);
   const L = LEAGUES[lg];
-  if (!quiet) main.innerHTML = `<div class="head"><h1>${L.label} Scoreboard</h1></div>` + loading();
+  if (!quiet) main.innerHTML = segNav(lg, "games") + `<div class="head"><h1>${L.label} Scoreboard</h1></div>` + loading();
   let data;
   const url = base(lg) + "/scoreboard" + (dayOffset && lg !== "nfl" ? "?dates=" + ymd(dayOffset) : "");
   try { data = await getJSON(url); remember(data.events); } catch (err) { if (t === token) showError(err, () => leagueView(lg, t)); return; }
@@ -450,7 +537,7 @@ async function leagueView(lg, t, quiet) {
   const counts = evs.length ? `${evs.length} game${evs.length > 1 ? "s" : ""}${nLive ? ` · <span class="livetxt">${nLive} live</span>` : ""}` : "";
   const body = evs.length ? `<div class="grid">${evs.map(e => gameCard(lg, e)).join("")}</div>`
     : `<div class="msg"><strong>No ${L.label} games ${esc(dayLabel(dayOffset).toLowerCase() === "today" ? "today" : "on " + dayLabel(dayOffset))}</strong>${lg === "mlb" ? "It may be the offseason. Tap Red Sox above for their last game." : "Try another day."}</div>`;
-  main.innerHTML = `<div class="head"><h1>${L.label} Scoreboard</h1><span class="sub">${esc(sub)} ${counts}</span><span class="spacer"></span>${stepper}${stamp(live ? 20 : 0)}</div>${body}${srcNote()}`;
+  main.innerHTML = segNav(lg, "games") + `<div class="head"><h1>${L.label} Scoreboard</h1><span class="sub">${esc(sub)} ${counts}</span><span class="spacer"></span>${stepper}${stamp(live ? 20 : 0)}</div>${body}${srcNote()}`;
   if (!dayOffset) saveView();
   later(() => leagueView(lg, t, true), live ? 20000 : 120000);
 }
@@ -805,7 +892,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261129233208";
+const BUILD = "20261129234508";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
