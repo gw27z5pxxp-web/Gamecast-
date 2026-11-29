@@ -87,11 +87,12 @@ main.addEventListener("click", e => {
   const list = [...main.querySelectorAll(".pick input:checked")].map(i => ({ lg: i.dataset.lg, abbr: i.dataset.abbr, name: i.dataset.name }));
   store.set(TKEY, JSON.stringify(list));
   loadTeams();
+  prefetchTeams();
   if (location.hash === "#home") route(); else location.hash = "#home";
 });
 
 /* ---------- League scoreboard ---------- */''')
-    s = rep(s, "\nroute();\n</script>", "\nloadTeams();\nroute();\n</script>")
+    s = rep(s, "\nroute();\nprefetchTeams();\n</script>", "\nloadTeams();\nroute();\nprefetchTeams();\n</script>")
     s = rep(s, "Scores and play-by-play from ESPN's public feed. CBS Sports links open their site.",
             "Scores and play-by-play from ESPN's public feed. CBS Sports links open their site. Your teams are saved on this device.")
     os.makedirs(key, exist_ok=True)

@@ -283,9 +283,9 @@ const ROUTES = [
 const kindOf = url => (url.match(/\/(scoreboard|summary|teams)\b/) || [])[1] || "other";
 const routeFor = {};
 const memo = new Map();
-function getJSON(url) {
+function getJSON(url, maxAge = 10000) {
   const hit = memo.get(url);
-  if (hit && Date.now() - hit.t < 10000) return hit.p;
+  if (hit && Date.now() - hit.t < maxAge) return hit.p;
   const p = fetchJSON(url);
   memo.set(url, { t: Date.now(), p });
   p.catch(() => memo.delete(url));
@@ -419,7 +419,7 @@ async function homeView(t, quiet) {
   return live;
   };
   if (!quiet) draw();
-  await Promise.all(keys.map((k, i) => findTeamGame(k).catch(() => null).then(r => { results[i] = r; if (!quiet && t === token) draw(); })));
+  await Promise.all(keys.map((k, i) => findTeamGame(k, quiet ? 10000 : 60000).catch(() => null).then(r => { results[i] = r; if (!quiet && t === token) draw(); })));
   if (t !== token) return;
   const live = draw();
   saveView();
@@ -455,6 +455,7 @@ main.addEventListener("click", e => {
   const list = [...main.querySelectorAll(".pick input:checked")].map(i => ({ lg: i.dataset.lg, abbr: i.dataset.abbr, name: i.dataset.name }));
   store.set(TKEY, JSON.stringify(list));
   loadTeams();
+  prefetchTeams();
   if (location.hash === "#home") route(); else location.hash = "#home";
 });
 
@@ -521,32 +522,52 @@ function broadcastOf(c) {
 // until the team's last finished game turns up.
 const eventCache = new Map();
 function remember(evs) { (evs || []).forEach(e => eventCache.set(String(e.id), e)); }
-async function scoreboard(lg, q) { const d = await getJSON(base(lg) + "/scoreboard" + (q || "")); remember(d.events); return d; }
+async function scoreboard(lg, q, maxAge) { const d = await getJSON(base(lg) + "/scoreboard" + (q || ""), maxAge); remember(d.events); return d; }
 const stateOf = e => (e.status || e.competitions?.[0]?.status)?.type?.state;
-async function findTeamGame(key) {
+const teamCache = new Map();
+async function findTeamGame(key, maxAge = 10000) {
+  const c = teamCache.get(key);
+  if (c && Date.now() - c.t < maxAge) return c.p;
+  const p = lookupTeam(key);
+  teamCache.set(key, { t: Date.now(), p });
+  p.catch(() => teamCache.delete(key));
+  return p;
+}
+async function lookupTeam(key) {
   const T = TEAMS[key], lg = T.lg;
   const ab = String(T.abbr || "").toUpperCase();
   const mine = e => (e.competitions?.[0]?.competitors || []).some(c => (T.id && String(c.team?.id) === String(T.id)) || (ab && String(c.team?.abbreviation || "").toUpperCase() === ab));
   const byDate = (x, y) => new Date(x.date) - new Date(y.date);
-  const [today, ahead] = await Promise.all([
+  const past = d => (d?.events || []).filter(mine).filter(e => stateOf(e) === "post");
+  // Today, the next 10 days and the last 14 days all at once.
+  const [today, ahead, back] = await Promise.all([
     scoreboard(lg).catch(() => null),
-    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`).catch(() => null),
+    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`, 300000).catch(() => null),
+    scoreboard(lg, `?dates=${ymd(-14)}-${ymd(-1)}&limit=600`, 300000).catch(() => null),
   ]);
-  if (!today && !ahead) throw new Error("Load failed");
+  if (!today && !ahead && !back) throw new Error("Load failed");
   const t0 = (today?.events || []).filter(mine);
   const liveEv = t0.find(e => stateOf(e) === "in");
   if (liveEv) return { state: "in", event: liveEv };
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
-  let done = t0.filter(e => stateOf(e) === "post");
-  for (let w = 0; !done.length && w < 30; w++) {
-    const d = await scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=500`).catch(() => null);
-    if (!d) break;
-    done = (d.events || []).filter(mine).filter(e => stateOf(e) === "post");
+  let done = past(today).concat(past(back));
+  // Offseason: look further back, ten weeks per round, all weeks in a round at once.
+  for (let round = 0; !done.length && round < 3; round++) {
+    const weeks = Array.from({ length: 10 }, (_, i) => 2 + round * 10 + i);
+    const res = await Promise.all(weeks.map(w => scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=600`, 3600000).catch(() => null)));
+    if (res.every(r => !r)) break;
+    done = res.flatMap(past);
   }
   done.sort((x, y) => byDate(y, x));
   if (done[0]) return { state: "post", event: done[0], upcoming };
   if (upcoming) return { state: "pre", event: upcoming, upcoming };
   return { state: null, event: null };
+}
+// Look up every saved team in the background after the page opens, so tapping one is instant.
+function prefetchTeams() {
+  Object.keys(TEAMS).forEach((k, i) => setTimeout(() => {
+    findTeamGame(k, 60000).then(r => { if (r?.event && r.state !== "in") getJSON(base(TEAMS[k].lg) + "/summary?event=" + r.event.id, 600000).catch(() => {}); }).catch(() => {});
+  }, 800 + i * 300));
 }
 
 async function teamView(key, t, quiet) {
@@ -554,7 +575,7 @@ async function teamView(key, t, quiet) {
   const T = TEAMS[key];
   if (!quiet) main.innerHTML = `<div class="head"><h1>${esc(T.name)}</h1><span class="sub">Finding the live game or last result…</span></div>` + loading(1);
   let r;
-  try { r = await findTeamGame(key); } catch (err) { if (t === token) showError(err, () => teamView(key, t)); return; }
+  try { r = await findTeamGame(key, quiet ? 10000 : 60000); } catch (err) { if (t === token) showError(err, () => teamView(key, t)); return; }
   if (t !== token) return;
   if (!r.event) { main.innerHTML = `<div class="msg"><strong>No games found</strong>ESPN has no recent or upcoming ${esc(T.name)} games.</div>`; later(() => teamView(key, t), 300000); return; }
   let banner = "";
@@ -574,7 +595,7 @@ async function gameView(lg, id, t, opts) {
   if (!opts.team) refresh = () => gameView(lg, id, t, { ...opts, quiet: true });
   if (!opts.quiet) main.innerHTML = loading(2);
   let s, sbEv = null;
-  try { s = await getJSON(base(lg) + "/summary?event=" + id); }
+  try { s = await getJSON(base(lg) + "/summary?event=" + id, opts.quiet ? 10000 : 600000); }
   catch (err) {
     const ev = eventCache.get(String(id));
     if (!ev) { if (t === token) showError(err, () => gameView(lg, id, t, opts)); return; }
@@ -783,6 +804,7 @@ function srcNote() { return `<div class="src">Scores and play-by-play from ESPN'
 
 loadTeams();
 route();
+prefetchTeams();
 </script>
 </body>
 </html>
