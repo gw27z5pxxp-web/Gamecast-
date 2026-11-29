@@ -58,8 +58,8 @@ const isMyTeam = (lg, tm) => Object.values(TEAMS).some(t => t.lg === lg && (t.id
     s = rep(s, 'store.get("gc:last")', 'store.get("ss:" + PAGE.key + ":last")')
     s = rep(s, 'if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("gc:last", h);',
             'if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("ss:" + PAGE.key + ":last", h);')
-    s = rep(s, '  if (h === "home") return homeView(t);',
-            '  if (h === "myteams") return pickView(t);\n  if (h === "home") return Object.keys(TEAMS).length ? homeView(t) : pickView(t);')
+    s = rep(s, '  if (h === "home") return homeView(t, q);',
+            '  if (h === "myteams") return pickView(t);\n  if (h === "home") return Object.keys(TEAMS).length ? homeView(t, q) : pickView(t);')
     s = rep(s, "<h1>My teams</h1>", f"<h1>{owner}’s teams</h1>", count=0)
     s = rep(s, "/* ---------- League scoreboard ---------- */", r'''/* ---------- Pick your teams ---------- */
 // Built-in team list so the picker opens instantly, with no wait on ESPN.

@@ -275,14 +275,28 @@ const ROUTES = [
   u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
 ];
 let routeIdx = Number(store.get("gc:route")) || 0;
-async function getJSON(url) {
+const memo = new Map();
+function getJSON(url) {
+  const hit = memo.get(url);
+  if (hit && Date.now() - hit.t < 10000) return hit.p;
+  const p = fetchJSON(url);
+  memo.set(url, { t: Date.now(), p });
+  p.catch(() => memo.delete(url));
+  return p;
+}
+async function fetchJSON(url) {
   let lastErr;
   for (let n = 0; n < ROUTES.length; n++) {
     const i = (routeIdx + n) % ROUTES.length;
     try {
-      const r = await fetch(ROUTES[i](url), { cache: "no-store" });
-      if (!r.ok) throw new Error("ESPN answered " + r.status);
-      const j = await r.json();
+      const ac = new AbortController();
+      const tm = setTimeout(() => ac.abort(), n === 0 ? 6000 : 8000);
+      let j;
+      try {
+        const r = await fetch(ROUTES[i](url), { cache: "no-store", signal: ac.signal });
+        if (!r.ok) throw new Error("ESPN answered " + r.status);
+        j = await r.json();
+      } finally { clearTimeout(tm); }
       if (i !== routeIdx) { routeIdx = i; store.set("gc:route", String(i)); }
       return j;
     } catch (e) { lastErr = e; }
@@ -337,20 +351,25 @@ function setActive(key) {
 }
 
 /* ---------- Router ---------- */
+const viewKey = () => "gc:view:" + location.pathname + location.hash;
+function saveView() { if (main.querySelector(".msg button, .skel")) return; store.set(viewKey(), main.innerHTML); }
 function route() {
   clearTimeout(timer);
   const t = ++token;
+  const cached = store.get(viewKey());
+  if (cached) main.innerHTML = cached;
+  const q = !!cached;
   let h = location.hash.slice(1);
   if (!h) h = store.get("ss:" + PAGE.key + ":last") || "home";
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("ss:" + PAGE.key + ":last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)$/);
   setActive(g ? g[1] : h);
   if (h === "myteams") return pickView(t);
-  if (h === "home") return Object.keys(TEAMS).length ? homeView(t) : pickView(t);
-  if (LEAGUES[h]) return leagueView(h, t);
-  if (TEAMS[h]) return teamView(h, t);
-  if (g) return gameView(g[1], g[2], t, {});
-  return homeView(t);
+  if (h === "home") return Object.keys(TEAMS).length ? homeView(t, q) : pickView(t);
+  if (LEAGUES[h]) return leagueView(h, t, q);
+  if (TEAMS[h]) return teamView(h, t, q);
+  if (g) return gameView(g[1], g[2], t, { quiet: q });
+  return homeView(t, q);
 }
 window.addEventListener("hashchange", () => { dayOffset = 0; route(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -366,20 +385,28 @@ main.addEventListener("click", e => {
 });
 
 /* ---------- Home: my teams at a glance ---------- */
-async function homeView(t) {
-  refresh = () => homeView(t);
-  main.innerHTML = `<div class="head"><h1>Adam’s teams</h1><span class="sub">Tap a team for its live game or last result</span></div>` + loading(4);
-  const results = await Promise.all(Object.keys(TEAMS).map(k => findTeamGame(k).catch(() => null)));
-  if (t !== token) return;
+async function homeView(t, quiet) {
+  refresh = () => homeView(t, true);
+  const keys = Object.keys(TEAMS);
+  const results = new Array(keys.length);
+  const draw = () => {
   let live = false;
-  const cards = Object.keys(TEAMS).map((k, i) => {
+  const cards = keys.map((k, i) => {
     const r = results[i];
+    if (r === undefined) return `<div class="skel"></div>`;
     if (!r || !r.event) return `<a class="card" href="#${k}"><div class="top"><span>${esc(TEAMS[k].name)}</span></div><div class="empty">No recent game found.</div></a>`;
     if (r.state === "in") live = true;
     return gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game"));
   });
   main.innerHTML = `<div class="head"><h1>Adam’s teams</h1><span class="sub">Tap a team for its live game or last result</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
-  later(() => homeView(t), live ? 30000 : 180000);
+  return live;
+  };
+  if (!quiet) draw();
+  await Promise.all(keys.map((k, i) => findTeamGame(k).catch(() => null).then(r => { results[i] = r; if (!quiet && t === token) draw(); })));
+  if (t !== token) return;
+  const live = draw();
+  saveView();
+  later(() => homeView(t, true), live ? 30000 : 180000);
 }
 
 /* ---------- Pick your teams ---------- */
@@ -434,6 +461,7 @@ async function leagueView(lg, t, quiet) {
   const body = evs.length ? `<div class="grid">${evs.map(e => gameCard(lg, e)).join("")}</div>`
     : `<div class="msg"><strong>No ${L.label} games ${esc(dayLabel(dayOffset).toLowerCase() === "today" ? "today" : "on " + dayLabel(dayOffset))}</strong>${lg === "mlb" ? "It may be the offseason. Tap Red Sox above for their last game." : "Try another day."}</div>`;
   main.innerHTML = `<div class="head"><h1>${L.label} Scoreboard</h1><span class="sub">${esc(sub)} ${counts}</span><span class="spacer"></span>${stepper}${stamp(live ? 20 : 0)}</div>${body}${srcNote()}`;
+  if (!dayOffset) saveView();
   later(() => leagueView(lg, t, true), live ? 20000 : 120000);
 }
 
@@ -489,10 +517,12 @@ async function findTeamGame(key) {
   // Last completed game: check regular season + postseason, this season and last.
   const id = team.id || "";
   const y = new Date().getFullYear();
-  const qs = ["", "?seasontype=3", `?season=${y}`, `?season=${y}&seasontype=3`, `?season=${y - 1}&seasontype=3`, `?season=${y - 1}`];
-  const scheds = id ? await Promise.all(qs.map(q => getJSON(base(lg) + "/teams/" + id + "/schedule" + q).catch(() => null))) : [];
   const seen = new Map();
-  scheds.forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
+  const isDone = e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date();
+  const pull = async qs => (id ? await Promise.all(qs.map(q => getJSON(base(lg) + "/teams/" + id + "/schedule" + q).catch(() => null))) : [])
+    .forEach(s => (s?.events || []).forEach(e => seen.set(e.id, e)));
+  await pull(["", "?seasontype=3"]);
+  if (![...seen.values()].some(isDone)) await pull([`?season=${y - 1}`, `?season=${y - 1}&seasontype=3`]);
   const done = [...seen.values()].filter(e => (e.competitions?.[0]?.status || e.status)?.type?.completed && new Date(e.date) <= new Date())
     .sort((a, b) => new Date(b.date) - new Date(a.date));
   const todayPre = today && today.status?.type?.state === "pre" ? today : null;
@@ -537,6 +567,7 @@ async function gameView(lg, id, t, opts) {
   const open = new Set([...main.querySelectorAll("details[open]")].map(d => d.dataset.k));
   main.innerHTML = (opts.team ? "" : `<a class="back" href="#${lg}">‹ ${LEAGUES[lg].label} scoreboard</a>`) + (opts.banner || "") + renderGame(lg, id, s, sbEv);
   if (opts.quiet) main.querySelectorAll("details[data-k]").forEach(d => { d.open = open.has(d.dataset.k); });
+  saveView();
   if (state === "in") later(() => (opts.again ? opts.again() : gameView(lg, id, t, { ...opts, quiet: true })), 15000);
   else if (state === "pre") later(() => (opts.again ? opts.again() : gameView(lg, id, t, { ...opts, quiet: true })), 60000);
   else if (opts.again) later(opts.again, 120000);
