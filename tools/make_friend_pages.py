@@ -1,10 +1,17 @@
-"""Build the friend pages (adam/, ryann/, joe/, chris/) from the main index.html.
+"""Stamp a new version and build the friend pages (adam/, ryann/, joe/, chris/) from the main index.html.
 
 The main page keeps Dan's fixed Boston teams. Each friend page starts empty and
 lets its viewer pick their own favorite teams, saved in that browser.
 Run from the repo root: python3 tools/make_friend_pages.py
 """
 import os, re
+
+import json, time
+STAMP = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+root = open("index.html", encoding="utf-8").read()
+root = re.sub(r'const BUILD = "[^"]*";', f'const BUILD = "{STAMP}";', root, count=1)
+open("index.html", "w", encoding="utf-8").write(root)
+json.dump({"v": STAMP}, open("version.json", "w"))
 
 FRIENDS = [("adam", "Adam"), ("ryan", "Ryan"), ("joe", "Joe"), ("chris", "Chris")]
 src = open("index.html", encoding="utf-8").read()
@@ -92,7 +99,8 @@ main.addEventListener("click", e => {
 });
 
 /* ---------- League scoreboard ---------- */''')
-    s = rep(s, "\nroute();\nprefetchTeams();\n</script>", "\nloadTeams();\nroute();\nprefetchTeams();\n</script>")
+    s = rep(s, "\nroute();\nprefetchTeams();\n", "\nloadTeams();\nroute();\nprefetchTeams();\n")
+    s = rep(s, 'const VERSION_URL = "version.json";', 'const VERSION_URL = "../version.json";')
     s = rep(s, "Scores and play-by-play from ESPN's public feed. CBS Sports links open their site.",
             "Scores and play-by-play from ESPN's public feed. CBS Sports links open their site. Your teams are saved on this device.")
     os.makedirs(key, exist_ok=True)

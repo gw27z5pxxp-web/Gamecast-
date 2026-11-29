@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Joe’s Sports Scores</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -808,6 +812,26 @@ function srcNote() { return `<div class="src">Scores and play-by-play from ESPN'
 loadTeams();
 route();
 prefetchTeams();
+
+/* ---------- Auto-update ----------
+   The home-screen app can keep an old copy of this page. On open and whenever it comes
+   back to the front, ask the site for the current version and reload to a fresh copy. */
+const BUILD = "20261129232710";
+const VERSION_URL = "../version.json";
+async function checkForUpdate() {
+  try {
+    const r = await fetch(VERSION_URL + "?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const v = String((await r.json()).v || "");
+    if (!v || v === BUILD) return;
+    if (sessionStorage.getItem("gc:tried") === v) return;
+    sessionStorage.setItem("gc:tried", v);
+    location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash);
+  } catch (e) {}
+}
+checkForUpdate();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+window.addEventListener("pageshow", e => { if (e.persisted) checkForUpdate(); });
 </script>
 </body>
 </html>
