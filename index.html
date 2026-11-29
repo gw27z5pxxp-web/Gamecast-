@@ -11,7 +11,7 @@
 /* Layout: sticky broadcast bar (leagues + team hot links), then a scoreboard grid or a gamecast (scorebug, then two columns of live detail). */
 :root {
   --bg: #eef1f5; --surface: #ffffff; --surface-2: #f6f8fb; --fg: #0e1621; --muted: #5a6676; --line: #dce2ea;
-  --accent: #1d47c9; --accent-ink: #ffffff; --live: #d3202f; --win: #0e1621; --bar: #0f1a2b; --bar-fg: #f2f5f9; --bar-muted: #9aa8bb;
+  --accent: #1d47c9; --accent-ink: #ffffff; --live: #d3202f; --win: #0e1621; --bar: #0f1a2b; --bar-fg: #f2f5f9; --bar-muted: #9aa8bb; --load: #ff6b6b; --loaded: #4ade80;
   --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   --body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
@@ -205,11 +205,8 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
 .skel { height: 118px; border-radius: 10px; background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); background-size: 200% 100%; animation: sh 1.2s infinite linear; border: 1px solid var(--line); }
 @keyframes sh { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
-.lbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 25; height: 4px; margin-top: 0; background: var(--line); overflow: hidden; }
-.bar + .lbar { margin-top: 0; }
-.lbar i { display: block; height: 100%; width: 40%; background: var(--live); border-radius: 2px; animation: lb 1.1s ease-in-out infinite; }
-@keyframes lb { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
-@media (prefers-reduced-motion: reduce) { .lbar i { animation: none; width: 100%; opacity: .6; } }
+.lstat { font: 600 12px/1 var(--body); letter-spacing: .02em; color: var(--load); }
+.lstat.done { color: var(--loaded); }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -217,6 +214,7 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
 <header class="bar">
   <div class="bar-in">
     <a class="brand" href="#home"><i></i>Gamecast</a>
+    <span id="lstat" class="lstat" role="status" aria-live="polite">Loading…</span>
     <nav class="tabs" aria-label="Leagues">
       <a class="tab" href="#nfl">NFL</a>
       <a class="tab" href="#nba">NBA</a>
@@ -231,7 +229,6 @@ details.box .inner { padding: 0 14px 14px; display: grid; gap: 16px; }
     </nav>
   </div>
 </header>
-<div id="lbar" class="lbar" role="progressbar" aria-label="Loading scores" hidden><i></i></div>
 <main id="main" aria-live="polite"></main>
 
 <script>
@@ -269,21 +266,26 @@ const ROUTES = [
 const kindOf = url => (url.match(/\/(scoreboard|summary|teams)\b/) || [])[1] || "other";
 const routeFor = {};
 const memo = new Map();
-function getJSON(url, maxAge = 10000) {
+// bg = background prefetch: it doesn't switch the status to "Loading…".
+function getJSON(url, maxAge = 10000, bg = false) {
   const hit = memo.get(url);
-  if (hit && Date.now() - hit.t < maxAge) return hit.p;
+  if (hit && Date.now() - hit.t < maxAge) return bg || hit.done ? hit.p : track(hit.p);
   const p = fetchJSON(url);
-  memo.set(url, { t: Date.now(), p });
-  p.catch(() => memo.delete(url));
-  return p;
+  const entry = { t: Date.now(), p, done: false };
+  memo.set(url, entry);
+  p.then(() => { entry.done = true; }, () => memo.delete(url));
+  return bg ? p : track(p);
 }
+function track(p) { busy(1); p.then(() => busy(-1), () => busy(-1)); return p; }
 let inflight = 0;
-const lbar = document.getElementById("lbar");
-function busy(d) { inflight = Math.max(0, inflight + d); lbar.hidden = inflight === 0; }
-async function fetchJSON(url) {
-  busy(1);
-  try { return await fetchVia(url); } finally { busy(-1); }
+const lstat = document.getElementById("lstat");
+function busy(d) {
+  inflight = Math.max(0, inflight + d);
+  const done = inflight === 0;
+  lstat.textContent = done ? "Loaded" : "Loading…";
+  lstat.classList.toggle("done", done);
 }
+function fetchJSON(url) { return fetchVia(url); }
 async function fetchVia(url) {
   let lastErr;
   const kind = kindOf(url);
@@ -474,18 +476,19 @@ function broadcastOf(c) {
 // until the team's last finished game turns up.
 const eventCache = new Map();
 function remember(evs) { (evs || []).forEach(e => eventCache.set(String(e.id), e)); }
-async function scoreboard(lg, q, maxAge) { const d = await getJSON(base(lg) + "/scoreboard" + (q || ""), maxAge); remember(d.events); return d; }
+async function scoreboard(lg, q, maxAge, bg) { const d = await getJSON(base(lg) + "/scoreboard" + (q || ""), maxAge, bg); remember(d.events); return d; }
 const stateOf = e => (e.status || e.competitions?.[0]?.status)?.type?.state;
 const teamCache = new Map();
-async function findTeamGame(key, maxAge = 10000) {
+async function findTeamGame(key, maxAge = 10000, bg = false) {
   const c = teamCache.get(key);
-  if (c && Date.now() - c.t < maxAge) return c.p;
-  const p = lookupTeam(key);
-  teamCache.set(key, { t: Date.now(), p });
-  p.catch(() => teamCache.delete(key));
+  if (c && Date.now() - c.t < maxAge) return bg || c.done ? c.p : track(c.p);
+  const p = lookupTeam(key, bg);
+  const entry = { t: Date.now(), p, done: false };
+  teamCache.set(key, entry);
+  p.then(() => { entry.done = true; }, () => teamCache.delete(key));
   return p;
 }
-async function lookupTeam(key) {
+async function lookupTeam(key, bg) {
   const T = TEAMS[key], lg = T.lg;
   const ab = String(T.abbr || "").toUpperCase();
   const mine = e => (e.competitions?.[0]?.competitors || []).some(c => (T.id && String(c.team?.id) === String(T.id)) || (ab && String(c.team?.abbreviation || "").toUpperCase() === ab));
@@ -493,9 +496,9 @@ async function lookupTeam(key) {
   const past = d => (d?.events || []).filter(mine).filter(e => stateOf(e) === "post");
   // Today, the next 10 days and the last 14 days all at once.
   const [today, ahead, back] = await Promise.all([
-    scoreboard(lg).catch(() => null),
-    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`, 300000).catch(() => null),
-    scoreboard(lg, `?dates=${ymd(-14)}-${ymd(-1)}&limit=600`, 300000).catch(() => null),
+    scoreboard(lg, "", 10000, bg).catch(() => null),
+    scoreboard(lg, `?dates=${ymd(1)}-${ymd(10)}&limit=400`, 300000, bg).catch(() => null),
+    scoreboard(lg, `?dates=${ymd(-14)}-${ymd(-1)}&limit=600`, 300000, bg).catch(() => null),
   ]);
   if (!today && !ahead && !back) throw new Error("Load failed");
   const t0 = (today?.events || []).filter(mine);
@@ -506,7 +509,7 @@ async function lookupTeam(key) {
   // Offseason: look further back, ten weeks per round, all weeks in a round at once.
   for (let round = 0; !done.length && round < 3; round++) {
     const weeks = Array.from({ length: 10 }, (_, i) => 2 + round * 10 + i);
-    const res = await Promise.all(weeks.map(w => scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=600`, 3600000).catch(() => null)));
+    const res = await Promise.all(weeks.map(w => scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=600`, 3600000, bg).catch(() => null)));
     if (res.every(r => !r)) break;
     done = res.flatMap(past);
   }
@@ -518,7 +521,7 @@ async function lookupTeam(key) {
 // Look up every saved team in the background after the page opens, so tapping one is instant.
 function prefetchTeams() {
   Object.keys(TEAMS).forEach((k, i) => setTimeout(() => {
-    findTeamGame(k, 60000).then(r => { if (r?.event && r.state !== "in") getJSON(base(TEAMS[k].lg) + "/summary?event=" + r.event.id, 600000).catch(() => {}); }).catch(() => {});
+    findTeamGame(k, 60000, true).then(r => { if (r?.event && r.state !== "in") getJSON(base(TEAMS[k].lg) + "/summary?event=" + r.event.id, 600000, true).catch(() => {}); }).catch(() => {});
   }, 800 + i * 300));
 }
 
