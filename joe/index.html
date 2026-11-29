@@ -248,13 +248,12 @@ function loadTeams() {
   try { list = JSON.parse(store.get(TKEY) || "[]"); } catch (e) {}
   if (!Array.isArray(list)) list = [];
   list.forEach(t => {
-    if (t && LEAGUES[t.lg] && /^\d+$/.test(String(t.id))) TEAMS["team-" + t.lg + "-" + t.id] = {
-      lg: t.lg, id: String(t.id), abbr: String(t.abbr || ""), name: String(t.name || t.abbr || "Team"),
-      color: /^[0-9a-f]{6}$/i.test(t.color || "") ? t.color : "8892a0" };
+    if (t && LEAGUES[t.lg] && /^[A-Za-z]{2,4}$/.test(String(t.abbr))) TEAMS["team-" + t.lg + "-" + String(t.abbr).toLowerCase()] = {
+      lg: t.lg, id: /^\d+$/.test(String(t.id || "")) ? String(t.id) : "", abbr: String(t.abbr).toUpperCase(), name: String(t.name || t.abbr) };
   });
   const n = document.getElementById("chips");
   const n0 = Object.keys(TEAMS).length;
-  n.innerHTML = Object.entries(TEAMS).map(([k, t]) => `<a class="chip" href="#${k}"><b style="background:#${t.color}"></b>${esc(t.name)}</a>`).join("")
+  n.innerHTML = Object.entries(TEAMS).map(([k, t]) => `<a class="chip" href="#${k}"><img src="${esc(logoFor(t.lg, t.abbr))}" alt="" width="16" height="16" style="object-fit:contain">${esc(t.name)}</a>`).join("")
     + `<a class="chip" href="#myteams">${n0 ? "Edit teams" : "+ Pick your teams"}</a>`;
 }
 const isMyTeam = (lg, tm) => Object.values(TEAMS).some(t => t.lg === lg && (t.id === String(tm?.id) || (t.abbr && t.abbr === tm?.abbreviation)));
@@ -384,30 +383,32 @@ async function homeView(t) {
 }
 
 /* ---------- Pick your teams ---------- */
-async function pickView(t) {
+// Built-in team list so the picker opens instantly, with no wait on ESPN.
+// Format: ESPN abbreviation | full name | short name used on the button.
+const TEAM_LIST = {
+  nfl: "ARI|Arizona Cardinals|Cardinals,ATL|Atlanta Falcons|Falcons,BAL|Baltimore Ravens|Ravens,BUF|Buffalo Bills|Bills,CAR|Carolina Panthers|Panthers,CHI|Chicago Bears|Bears,CIN|Cincinnati Bengals|Bengals,CLE|Cleveland Browns|Browns,DAL|Dallas Cowboys|Cowboys,DEN|Denver Broncos|Broncos,DET|Detroit Lions|Lions,GB|Green Bay Packers|Packers,HOU|Houston Texans|Texans,IND|Indianapolis Colts|Colts,JAX|Jacksonville Jaguars|Jaguars,KC|Kansas City Chiefs|Chiefs,LV|Las Vegas Raiders|Raiders,LAC|Los Angeles Chargers|Chargers,LAR|Los Angeles Rams|Rams,MIA|Miami Dolphins|Dolphins,MIN|Minnesota Vikings|Vikings,NE|New England Patriots|Patriots,NO|New Orleans Saints|Saints,NYG|New York Giants|Giants,NYJ|New York Jets|Jets,PHI|Philadelphia Eagles|Eagles,PIT|Pittsburgh Steelers|Steelers,SF|San Francisco 49ers|49ers,SEA|Seattle Seahawks|Seahawks,TB|Tampa Bay Buccaneers|Buccaneers,TEN|Tennessee Titans|Titans,WSH|Washington Commanders|Commanders",
+  nba: "ATL|Atlanta Hawks|Hawks,BOS|Boston Celtics|Celtics,BKN|Brooklyn Nets|Nets,CHA|Charlotte Hornets|Hornets,CHI|Chicago Bulls|Bulls,CLE|Cleveland Cavaliers|Cavaliers,DAL|Dallas Mavericks|Mavericks,DEN|Denver Nuggets|Nuggets,DET|Detroit Pistons|Pistons,GS|Golden State Warriors|Warriors,HOU|Houston Rockets|Rockets,IND|Indiana Pacers|Pacers,LAC|LA Clippers|Clippers,LAL|Los Angeles Lakers|Lakers,MEM|Memphis Grizzlies|Grizzlies,MIA|Miami Heat|Heat,MIL|Milwaukee Bucks|Bucks,MIN|Minnesota Timberwolves|Timberwolves,NO|New Orleans Pelicans|Pelicans,NY|New York Knicks|Knicks,OKC|Oklahoma City Thunder|Thunder,ORL|Orlando Magic|Magic,PHI|Philadelphia 76ers|76ers,PHX|Phoenix Suns|Suns,POR|Portland Trail Blazers|Trail Blazers,SAC|Sacramento Kings|Kings,SA|San Antonio Spurs|Spurs,TOR|Toronto Raptors|Raptors,UTAH|Utah Jazz|Jazz,WSH|Washington Wizards|Wizards",
+  nhl: "ANA|Anaheim Ducks|Ducks,BOS|Boston Bruins|Bruins,BUF|Buffalo Sabres|Sabres,CGY|Calgary Flames|Flames,CAR|Carolina Hurricanes|Hurricanes,CHI|Chicago Blackhawks|Blackhawks,COL|Colorado Avalanche|Avalanche,CBJ|Columbus Blue Jackets|Blue Jackets,DAL|Dallas Stars|Stars,DET|Detroit Red Wings|Red Wings,EDM|Edmonton Oilers|Oilers,FLA|Florida Panthers|Panthers,LA|Los Angeles Kings|Kings,MIN|Minnesota Wild|Wild,MTL|Montreal Canadiens|Canadiens,NSH|Nashville Predators|Predators,NJ|New Jersey Devils|Devils,NYI|New York Islanders|Islanders,NYR|New York Rangers|Rangers,OTT|Ottawa Senators|Senators,PHI|Philadelphia Flyers|Flyers,PIT|Pittsburgh Penguins|Penguins,SJ|San Jose Sharks|Sharks,SEA|Seattle Kraken|Kraken,STL|St. Louis Blues|Blues,TB|Tampa Bay Lightning|Lightning,TOR|Toronto Maple Leafs|Maple Leafs,UTAH|Utah Mammoth|Mammoth,VAN|Vancouver Canucks|Canucks,VGK|Vegas Golden Knights|Golden Knights,WSH|Washington Capitals|Capitals,WPG|Winnipeg Jets|Jets",
+  mlb: "ARI|Arizona Diamondbacks|D-backs,ATH|Athletics|Athletics,ATL|Atlanta Braves|Braves,BAL|Baltimore Orioles|Orioles,BOS|Boston Red Sox|Red Sox,CHC|Chicago Cubs|Cubs,CHW|Chicago White Sox|White Sox,CIN|Cincinnati Reds|Reds,CLE|Cleveland Guardians|Guardians,COL|Colorado Rockies|Rockies,DET|Detroit Tigers|Tigers,HOU|Houston Astros|Astros,KC|Kansas City Royals|Royals,LAA|Los Angeles Angels|Angels,LAD|Los Angeles Dodgers|Dodgers,MIA|Miami Marlins|Marlins,MIL|Milwaukee Brewers|Brewers,MIN|Minnesota Twins|Twins,NYM|New York Mets|Mets,NYY|New York Yankees|Yankees,PHI|Philadelphia Phillies|Phillies,PIT|Pittsburgh Pirates|Pirates,SD|San Diego Padres|Padres,SF|San Francisco Giants|Giants,SEA|Seattle Mariners|Mariners,STL|St. Louis Cardinals|Cardinals,TB|Tampa Bay Rays|Rays,TEX|Texas Rangers|Rangers,TOR|Toronto Blue Jays|Blue Jays,WSH|Washington Nationals|Nationals",
+};
+const logoFor = (lg, abbr) => `https://a.espncdn.com/i/teamlogos/${lg}/500/${abbr.toLowerCase()}.png`;
+function pickView(t) {
   refresh = () => {};
   setActive("myteams");
   const head = `<div class="head"><h1>Pick your teams</h1><span class="sub">Tick your favorites in any league. They get their own buttons in the top bar.</span></div>`;
-  main.innerHTML = head + loading(4);
-  const lgs = Object.keys(LEAGUES);
-  const lists = await Promise.all(lgs.map(lg => getJSON(base(lg) + "/teams?limit=50")
-    .then(d => (d.sports?.[0]?.leagues?.[0]?.teams || []).map(x => x.team).filter(Boolean)).catch(() => null)));
-  if (t !== token) return;
-  if (lists.every(l => !l || !l.length)) { showError(new Error("Couldn't load the team lists."), () => pickView(t)); return; }
-  const chosen = new Set(Object.keys(TEAMS));
-  const sections = lgs.map((lg, i) => {
-    const teams = (lists[i] || []).slice().sort((a, b) => String(a.displayName).localeCompare(String(b.displayName)));
-    if (!teams.length) return "";
-    return `<section class="panel"><h2>${LEAGUES[lg].label}</h2><div class="pick">${teams.map(tm => {
-      const k = "team-" + lg + "-" + tm.id;
-      return `<label for="pk-${esc(lg)}-${esc(tm.id)}"><input type="checkbox" id="pk-${esc(lg)}-${esc(tm.id)}" data-lg="${esc(lg)}" data-id="${esc(tm.id)}" data-abbr="${esc(tm.abbreviation)}" data-name="${esc(tm.shortDisplayName || tm.name || tm.displayName)}" data-color="${esc(tm.color || "")}"${chosen.has(k) ? " checked" : ""}>${logoImg(tm)}<span>${esc(tm.displayName)}</span></label>`;
+  const chosen = new Set(Object.values(TEAMS).map(x => x.lg + ":" + x.abbr.toUpperCase()));
+  const sections = Object.keys(LEAGUES).map(lg => {
+    const teams = TEAM_LIST[lg].split(",").map(r => r.split("|"));
+    return `<section class="panel"><h2>${LEAGUES[lg].label}</h2><div class="pick">${teams.map(([ab, full, short]) => {
+      const id = `pk-${lg}-${ab.toLowerCase()}`;
+      return `<label for="${id}"><input type="checkbox" id="${id}" data-lg="${lg}" data-abbr="${esc(ab)}" data-name="${esc(short)}"${chosen.has(lg + ":" + ab) ? " checked" : ""}><img class="logo" src="${esc(logoFor(lg, ab))}" alt="" loading="lazy"><span>${esc(full)}</span></label>`;
     }).join("")}</div></section>`;
   }).join("");
   main.innerHTML = head + `<div class="picks">${sections}</div><div class="savebar"><button type="button" class="btn" data-act="save-teams">Save my teams</button><span class="stamp">Saved on this phone or computer only.</span></div>`;
 }
 main.addEventListener("click", e => {
   if (!e.target.closest('[data-act="save-teams"]')) return;
-  const list = [...main.querySelectorAll(".pick input:checked")].map(i => ({ lg: i.dataset.lg, id: i.dataset.id, abbr: i.dataset.abbr, name: i.dataset.name, color: i.dataset.color }));
+  const list = [...main.querySelectorAll(".pick input:checked")].map(i => ({ lg: i.dataset.lg, abbr: i.dataset.abbr, name: i.dataset.name }));
   store.set(TKEY, JSON.stringify(list));
   loadTeams();
   if (location.hash === "#home") route(); else location.hash = "#home";
@@ -475,7 +476,7 @@ async function findTeamGame(key) {
   const T = TEAMS[key], lg = T.lg;
   const [sb, info] = await Promise.all([
     getJSON(base(lg) + "/scoreboard").catch(() => null),
-    getJSON(base(lg) + "/teams/" + (T.id || T.abbr)).catch(() => null),
+    getJSON(base(lg) + "/teams/" + (T.id || T.abbr.toLowerCase())).catch(() => null),
   ]);
   if (!sb && !info) throw new Error("Load failed");
   const team = info?.team || {};
