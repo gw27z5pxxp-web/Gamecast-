@@ -21,15 +21,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           sparse-checkout: .github/alerts
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Watch games and send alerts
         env:
           # The ntfy topic Dan subscribes to. A repo secret named NTFY_TOPIC
           # overrides this if you ever want to keep it out of the code.
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'dan-scores-087e2525d603' }}
+          # Give IPv4/IPv6 connections more time before giving up.
+          NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
         run: node .github/alerts/score-alerts.mjs ${{ inputs.test && '--test' || '' }}

@@ -35,8 +35,21 @@ function periodLabel(team, k) {
   return `end of the ${ord(k)} ${team.unit}`;
 }
 
+// fetch with retries: GitHub's runners sometimes fail the first connection.
+async function fetchRetry(url, opts = {}, tries = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fetch(url, { ...opts, signal: AbortSignal.timeout(20_000) });
+    } catch (e) {
+      if (i >= tries) throw e;
+      console.log(`retry ${i} ${new URL(url).host}: ${e.cause?.code || e.message}`);
+      await new Promise((r) => setTimeout(r, 2000 * i));
+    }
+  }
+}
+
 async function getJSON(url) {
-  const r = await fetch(url, { headers: { "user-agent": "score-alerts" } });
+  const r = await fetchRetry(url, { headers: { "user-agent": "score-alerts" } });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json();
 }
@@ -44,7 +57,7 @@ async function getJSON(url) {
 // Markers of alerts already sent in the last 12 hours (ntfy's cache window).
 async function sentMarkers() {
   if (DRY) return new Set(globalThis.__sent || []);
-  const r = await fetch(`${NTFY}/${encodeURIComponent(TOPIC)}/json?poll=1&since=12h`);
+  const r = await fetchRetry(`${NTFY}/${encodeURIComponent(TOPIC)}/json?poll=1&since=12h`);
   if (!r.ok) throw new Error(`ntfy read ${r.status}`);
   const set = new Set();
   for (const line of (await r.text()).split("\n")) {
@@ -72,7 +85,7 @@ async function send({ title, message, click, marker, tags }) {
     console.log("WOULD SEND", JSON.stringify(body));
     return;
   }
-  const r = await fetch(NTFY, {
+  const r = await fetchRetry(NTFY, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -181,8 +194,16 @@ async function main() {
     return;
   }
   const began = Date.now();
+  let failures = 0;
   while (true) {
-    const watching = await pass();
+    let watching;
+    try {
+      watching = await pass();
+    } catch (e) {
+      // ntfy unreachable this round: skip sending (avoids repeats) and try again.
+      console.log("pass failed:", e.cause?.code || e.message);
+      watching = globalThis.__wasWatching || ++failures < 4;
+    }
     if (!watching) { console.log("No game on or about to start. Done."); break; }
     if (Date.now() - began > MAX_RUN_MS) { console.log("Time limit reached; the next scheduled run takes over."); break; }
     await new Promise((r) => setTimeout(r, POLL_MS));
