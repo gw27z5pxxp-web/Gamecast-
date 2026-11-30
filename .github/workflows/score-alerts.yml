@@ -1,0 +1,35 @@
+name: Score alerts
+
+# Checks ESPN every 10 minutes. When a game is on (or about to start) the
+# run stays open and checks every 45 seconds until the game ends.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test notification"
+        type: boolean
+        default: false
+
+concurrency:
+  group: score-alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/alerts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Watch games and send alerts
+        env:
+          # The ntfy topic Dan subscribes to. A repo secret named NTFY_TOPIC
+          # overrides this if you ever want to keep it out of the code.
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'dan-scores-087e2525d603' }}
+        run: node .github/alerts/score-alerts.mjs ${{ inputs.test && '--test' || '' }}
