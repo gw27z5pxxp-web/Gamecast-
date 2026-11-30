@@ -13,7 +13,11 @@ const TOPIC = process.env.NTFY_TOPIC;
 const NTFY = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/$/, "");
 const DRY = process.env.DRY_RUN === "1";
 const POLL_MS = 45_000;
-const MAX_RUN_MS = 5.6 * 3600_000; // stay under GitHub's 6-hour job limit
+const IDLE_MS = 8 * 60_000; // between checks when no game is near
+// Each run lasts up to this long, then the workflow starts the next one.
+const MAX_RUN_MS = Number(process.env.MAX_MINUTES || 320) * 60_000;
+// Keep watching even when no game is on (the run hands off to the next one).
+const KEEP_GOING = process.env.KEEP_GOING === "1";
 const LEAD_MS = 45 * 60_000; // start watching this long before a game
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 
@@ -203,10 +207,12 @@ async function main() {
       // ntfy unreachable this round: skip sending (avoids repeats) and try again.
       console.log("pass failed:", e.cause?.code || e.message);
       watching = globalThis.__wasWatching || ++failures < 4;
+      if (watching) failures = Math.min(failures, 3);
     }
-    if (!watching) { console.log("No game on or about to start. Done."); break; }
-    if (Date.now() - began > MAX_RUN_MS) { console.log("Time limit reached; the next scheduled run takes over."); break; }
-    await new Promise((r) => setTimeout(r, POLL_MS));
+    if (!watching && !KEEP_GOING) { console.log("No game on or about to start. Done."); break; }
+    const wait = watching ? POLL_MS : IDLE_MS;
+    if (Date.now() - began + wait > MAX_RUN_MS) { console.log("Time limit reached; handing off to the next run."); break; }
+    await new Promise((r) => setTimeout(r, wait));
   }
 }
 

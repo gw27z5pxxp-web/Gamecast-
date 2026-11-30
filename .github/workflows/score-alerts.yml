@@ -1,25 +1,34 @@
 name: Score alerts
 
-# Checks ESPN every 10 minutes. When a game is on (or about to start) the
-# run stays open and checks every 45 seconds until the game ends.
+# Always watching: each run checks ESPN every 8 minutes, and every 45 seconds
+# while a game is on or about to start. After about 5 hours it starts the next
+# run itself, because GitHub's own schedule can skip hours at a time. The
+# schedule below is only a backup that restarts the chain if it ever stops.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
     inputs:
       test:
         description: "Send a test notification"
         type: boolean
         default: false
+      max_minutes:
+        description: "How long this run watches before handing off"
+        default: "320"
 
 concurrency:
   group: score-alerts
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   alerts:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v5
         with:
@@ -28,10 +37,20 @@ jobs:
         with:
           node-version: 22
       - name: Watch games and send alerts
+        continue-on-error: true
         env:
           # The ntfy topic Dan subscribes to. A repo secret named NTFY_TOPIC
           # overrides this if you ever want to keep it out of the code.
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'dan-scores-087e2525d603' }}
           # Give IPv4/IPv6 connections more time before giving up.
           NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
+          KEEP_GOING: ${{ inputs.test && '0' || '1' }}
+          MAX_MINUTES: ${{ inputs.max_minutes || '320' }}
         run: node .github/alerts/score-alerts.mjs ${{ inputs.test && '--test' || '' }}
+      - name: Start the next run
+        if: ${{ !inputs.test && !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/score-alerts.yml/dispatches"
+          -f ref="${{ github.ref_name }}"
