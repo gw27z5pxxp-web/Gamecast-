@@ -669,15 +669,15 @@ async function lookupTeam(key, bg) {
   if (!done.length) done = (await Promise.race([
     firstFound([singlesP.then(arr => arr.flatMap(past)), backP.then(past)]),
     wait(saved?.id ? 3500 : 12000),
+    singlesP.then(() => wait(2500)),
   ])) || [];
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
   const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(1500)]);
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
-  // Offseason: look further back, ten weeks per round, all weeks in a round at once.
-  for (let round = 0; !done.length && round < 3; round++) {
-    const weeks = Array.from({ length: 10 }, (_, i) => 2 + round * 10 + i);
-    const res = await Promise.all(weeks.map(w => scoreboard(lg, `?dates=${ymd(-(w + 1) * 7)}-${ymd(-w * 7 - 1)}&limit=600`, 3600000, bg).catch(() => null)));
+  // Offseason: walk back twenty single days at a time (empty days answer fast) until a game turns up.
+  for (let from = 5; !done.length && from < 200; from += 20) {
+    const res = await Promise.all(Array.from({ length: 20 }, (_, i) => scoreboard(lg, `?dates=${ymd(-(from + i))}`, 3600000, bg).catch(() => null)));
     if (res.every(r => !r)) break;
     done = res.flatMap(past);
   }
@@ -709,7 +709,7 @@ async function teamView(key, t, quiet) {
   let r;
   try { r = await findTeamGame(key, quiet ? 10000 : 60000); } catch (err) { if (t === token) showError(err, () => teamView(key, t)); return; }
   if (t !== token) return;
-  if (!r.event) { main.innerHTML = `<div class="msg"><strong>No games found</strong>ESPN has no recent or upcoming ${esc(T.name)} games.</div>`; later(() => teamView(key, t), 300000); return; }
+  if (!r.event) { const off = T.lg === "mlb" && [10, 11, 0, 1].includes(new Date().getMonth()); main.innerHTML = off ? `<div class="msg"><strong>It's the offseason</strong>Baseball is on break. ${esc(T.name)} games return with spring training in late February.</div>` : `<div class="msg"><strong>No games found</strong>ESPN has no recent or upcoming ${esc(T.name)} games.</div>`; later(() => teamView(key, t), 300000); return; }
   let banner = "";
   if (r.state === "post") {
     const up = r.upcoming;
@@ -941,7 +941,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261129234627";
+const BUILD = "20261130150233";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
