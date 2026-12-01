@@ -658,6 +658,11 @@ async function lookupTeam(key, bg) {
   const t0 = (today?.events || []).filter(mine);
   const liveEv = t0.find(e => stateOf(e) === "in");
   if (liveEv) return { state: "in", event: liveEv };
+  // A game starting within 2 hours takes over from the last result.
+  const SOON = 2 * 3600 * 1000;
+  const soon = e => e && new Date(e.date) - Date.now() <= SOON;
+  const todayPre = t0.filter(e => stateOf(e) === "pre").sort(byDate)[0];
+  if (soon(todayPre)) return { state: "pre", event: todayPre, upcoming: todayPre };
   const firstFound = sources => new Promise(res => {
     let left = sources.length;
     sources.forEach(p => p.then(list => { if (list.length) res(list); else if (--left === 0) res([]); }, () => { if (--left === 0) res([]); }));
@@ -674,6 +679,7 @@ async function lookupTeam(key, bg) {
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
   const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(1500)]);
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  if (soon(upcoming)) return { state: "pre", event: upcoming, upcoming };
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
   // Offseason: walk back twenty single days at a time (empty days answer fast) until a game turns up.
   for (let from = 5; !done.length && from < 200; from += 20) {
@@ -715,7 +721,9 @@ async function teamView(key, t, quiet) {
     const up = r.upcoming;
     banner = `<div class="banner"><span>No ${esc(T.name)} game on right now. Showing the <strong>last game</strong>, ${esc(fmtDay(r.event.date))}.</span>${up ? `<span>Next: <strong>${esc(up.shortName || up.name || "")}</strong>, ${esc(fmtWhen(up.date))}</span>` : ""}</div>`;
   } else if (r.state === "pre") {
-    banner = `<div class="banner"><span>Next ${esc(T.name)} game: <strong>${esc(fmtWhen(r.event.date))}</strong>. This page switches to live when it starts.</span></div>`;
+    const mins = Math.max(0, Math.round((new Date(r.event.date) - Date.now()) / 60000));
+    const inTxt = mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} hr ${mins % 60} min`;
+    banner = `<div class="banner"><span>${esc(T.name)} play <strong>${esc(r.event.shortName || "next")}</strong> at <strong>${esc(fmtTime(r.event.date))}</strong>, starting in ${esc(inTxt)}. This page switches to live at the start.</span></div>`;
   }
   const eventId = r.event.id;
   if (!quiet) main.innerHTML = banner + `<div class="grid">${gameCard(T.lg, r.event, "#game-" + T.lg + "-" + eventId)}</div><p class="stamp" style="margin-top:12px">Loading plays and box score…</p>`;
@@ -941,7 +949,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261130150233";
+const BUILD = "20261201011601";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
