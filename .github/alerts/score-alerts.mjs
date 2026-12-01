@@ -1,15 +1,18 @@
-// Score alerts for Dan's teams, sent to his phone through the ntfy app.
+// Score alerts sent to phones through the ntfy app.
 // Runs on GitHub Actions (see .github/workflows/score-alerts.yml).
+// Who gets what is in people.json: each person has their own ntfy topic and
+// a list of teams as "league:ESPN abbreviation" (for example "nfl:NE").
 //
-// What it sends:
-//   Patriots, Celtics, Bruins: game start, end of every quarter/period, final.
-//   Red Sox: final score only.
+// What it sends for each team:
+//   Football, basketball, hockey: game start, end of every quarter/period, final.
+//   Baseball: final score only.
 //
 // No database: every alert carries a hidden marker in its tap-through link,
-// and before sending we read the topic's last 12 hours of messages from ntfy
+// and before sending we read each topic's last 12 hours of messages from ntfy
 // to see what was already sent. So retries and overlapping runs never repeat.
 
-const TOPIC = process.env.NTFY_TOPIC;
+import { readFileSync } from "node:fs";
+
 const NTFY = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/$/, "");
 const DRY = process.env.DRY_RUN === "1";
 const POLL_MS = 45_000;
@@ -21,12 +24,17 @@ const KEEP_GOING = process.env.KEEP_GOING === "1";
 const LEAD_MS = 45 * 60_000; // start watching this long before a game
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports";
 
-const TEAMS = [
-  { name: "Patriots", path: "football/nfl", id: "17", emoji: "🏈", unit: "quarter", periods: 4, everyPeriod: true },
-  { name: "Celtics", path: "basketball/nba", id: "2", emoji: "🏀", unit: "quarter", periods: 4, everyPeriod: true },
-  { name: "Bruins", path: "hockey/nhl", id: "1", emoji: "🏒", unit: "period", periods: 3, everyPeriod: true },
-  { name: "Red Sox", path: "baseball/mlb", id: "2", emoji: "⚾", unit: "inning", periods: 9, everyPeriod: false },
-];
+const LEAGUES = {
+  nfl: { path: "football/nfl", emoji: "🏈", unit: "quarter", periods: 4, everyPeriod: true },
+  nba: { path: "basketball/nba", emoji: "🏀", unit: "quarter", periods: 4, everyPeriod: true },
+  nhl: { path: "hockey/nhl", emoji: "🏒", unit: "period", periods: 3, everyPeriod: true },
+  mlb: { path: "baseball/mlb", emoji: "⚾", unit: "inning", periods: 9, everyPeriod: false },
+};
+
+const PEOPLE = JSON.parse(readFileSync(new URL("./people.json", import.meta.url), "utf8"))
+  .filter((p) => p.topic && p.teams?.length);
+// A repo secret can replace Dan's topic without editing the file.
+if (process.env.NTFY_TOPIC) for (const p of PEOPLE) if (p.name === "Dan") p.topic = process.env.NTFY_TOPIC;
 
 const ord = (n) => n + (["th", "st", "nd", "rd"][(n % 100 >> 3) ^ 1 && n % 10] || "th");
 
@@ -58,10 +66,10 @@ async function getJSON(url) {
   return r.json();
 }
 
-// Markers of alerts already sent in the last 12 hours (ntfy's cache window).
-async function sentMarkers() {
-  if (DRY) return new Set(globalThis.__sent || []);
-  const r = await fetchRetry(`${NTFY}/${encodeURIComponent(TOPIC)}/json?poll=1&since=12h`);
+// Markers of alerts already sent to a topic in the last 12 hours (ntfy's cache window).
+async function sentMarkers(topic) {
+  if (DRY) return new Set((globalThis.__sent || []).filter((m) => m.startsWith(topic + "|")).map((m) => m.split("|")[1]));
+  const r = await fetchRetry(`${NTFY}/${encodeURIComponent(topic)}/json?poll=1&since=12h`);
   if (!r.ok) throw new Error(`ntfy read ${r.status}`);
   const set = new Set();
   for (const line of (await r.text()).split("\n")) {
@@ -75,9 +83,9 @@ async function sentMarkers() {
   return set;
 }
 
-async function send({ title, message, click, marker, tags }) {
+async function send(topic, { title, message, click, marker, tags }) {
   const body = {
-    topic: TOPIC,
+    topic,
     title,
     message,
     click: `${click}#alert=${marker}`,
@@ -85,7 +93,7 @@ async function send({ title, message, click, marker, tags }) {
     priority: 4,
   };
   if (DRY) {
-    (globalThis.__sent ||= []).push(marker);
+    (globalThis.__sent ||= []).push(`${topic}|${marker}`);
     console.log("WOULD SEND", JSON.stringify(body));
     return;
   }
@@ -95,11 +103,11 @@ async function send({ title, message, click, marker, tags }) {
     body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error(`ntfy send ${r.status}: ${await r.text()}`);
-  console.log("sent:", title, "|", message);
+  console.log(`sent to ${topic.split("-")[0]}:`, title, "|", message);
 }
 
 function sides(team, comp) {
-  const us = comp.competitors.find((c) => String(c.team?.id) === team.id || String(c.id) === team.id);
+  const us = comp.competitors.find((c) => c.team?.abbreviation?.toUpperCase() === team.abbr);
   const them = comp.competitors.find((c) => c !== us);
   return { us, them };
 }
@@ -110,7 +118,8 @@ const scoreAfter = (c, k) =>
   (c.linescores || []).slice(0, k).reduce((s, l) => s + Number(l.value ?? l.displayValue ?? 0), 0);
 
 // Returns true if this game still needs watching.
-async function checkGame(team, ev, sent, now) {
+async function checkGame(team, ev, sent, now, topic) {
+  const send1 = (a) => send(topic, a);
   const comp = ev.competitions?.[0];
   if (!comp) return false;
   const { us, them } = sides(team, comp);
@@ -121,7 +130,8 @@ async function checkGame(team, ev, sent, now) {
   const start = Date.parse(ev.date);
   const id = ev.id;
   const click = ev.links?.find((l) => l.rel?.includes("summary"))?.href || ev.links?.[0]?.href ||
-    `https://www.espn.com/${team.path.split("/")[1]}/game/_/gameId/${id}`;
+    `https://www.espn.com/${team.lg}/game/_/gameId/${id}`;
+  team = { ...team, name: nm(us) };
   const vs = `${team.name} ${us.homeAway === "home" ? "vs" : "at"} ${nm(them)}`;
   const line = (a, b) => `${team.name} ${a}, ${nm(them)} ${b}`;
 
@@ -133,7 +143,7 @@ async function checkGame(team, ev, sent, now) {
       const m = `${id}.start`;
       if (!sent.has(m)) {
         const tv = (comp.broadcasts || []).flatMap((b) => b.names || []).join(", ");
-        await send({ title: `${team.emoji} ${vs} has started`, message: tv ? `On ${tv}` : "Game on!",
+        await send1({ title: `${team.emoji} ${vs} has started`, message: tv ? `On ${tv}` : "Game on!",
           click, marker: m, tags: ["loudspeaker"] });
       }
       // Periods finished so far. Only the latest one is sent, so a late start
@@ -145,7 +155,7 @@ async function checkGame(team, ev, sent, now) {
         const a = breakNow ? score(us) : scoreAfter(us, done);
         const b = breakNow ? score(them) : scoreAfter(them, done);
         const label = periodLabel(team, done);
-        await send({ title: `${team.emoji} ${line(a, b)}`,
+        await send1({ title: `${team.emoji} ${line(a, b)}`,
           message: label[0].toUpperCase() + label.slice(1), click, marker: `${id}.p${done}`, tags: ["stopwatch"] });
       }
     }
@@ -161,7 +171,7 @@ async function checkGame(team, ev, sent, now) {
       let extra = (st.type?.shortDetail || "").replace(/^Final\/?/i, "").trim();
       if (team.unit === "inning" && /^\d+$/.test(extra)) extra = `${extra} innings`;
       const result = us.winner || a > b ? `${team.name} win` : a === b ? "Tie" : `${team.name} lose`;
-      await send({ title: `${team.emoji} Final: ${line(a, b)}`,
+      await send1({ title: `${team.emoji} Final: ${line(a, b)}`,
         message: extra ? `${result} (${extra})` : result, click, marker: m,
         tags: [us.winner || a > b ? "tada" : "checkered_flag"] });
     }
@@ -170,20 +180,31 @@ async function checkGame(team, ev, sent, now) {
   return false;
 }
 
-async function pass(fetchBoard = (t) => getJSON(`${ESPN}/${t.path}/scoreboard`)) {
-  const sent = await sentMarkers();
+async function pass(fetchBoard = (lg) => getJSON(`${ESPN}/${LEAGUES[lg].path}/scoreboard`)) {
   const now = Date.now();
   let watching = false;
-  for (const team of TEAMS) {
+  const boards = {};
+  for (const lg of new Set(PEOPLE.flatMap((p) => p.teams.map((t) => t.split(":")[0])))) {
+    if (!LEAGUES[lg]) continue;
     try {
-      const board = await fetchBoard(team);
-      for (const ev of board.events || []) {
-        const ours = ev.competitions?.[0]?.competitors?.some((c) => String(c.team?.id ?? c.id) === team.id);
-        if (ours && (await checkGame(team, ev, sent, now))) watching = true;
-      }
+      boards[lg] = await fetchBoard(lg);
     } catch (e) {
-      console.log(`${team.name}: ${e.message}`);
+      console.log(`${lg}: ${e.message}`);
       watching ||= globalThis.__wasWatching; // a hiccup mid-game shouldn't end the watch
+    }
+  }
+  for (const person of PEOPLE) {
+    let sent = null;
+    for (const spec of person.teams) {
+      const [lg, abbr] = spec.split(":");
+      const board = boards[lg];
+      if (!board) continue;
+      const team = { ...LEAGUES[lg], lg, abbr: abbr.toUpperCase() };
+      for (const ev of board.events || []) {
+        if (!ev.competitions?.[0] || !sides(team, ev.competitions[0]).us) continue;
+        sent ||= await sentMarkers(person.topic); // only read ntfy when one of their teams plays
+        if (await checkGame(team, ev, sent, now, person.topic)) watching = true;
+      }
     }
   }
   globalThis.__wasWatching = watching;
@@ -191,10 +212,13 @@ async function pass(fetchBoard = (t) => getJSON(`${ESPN}/${t.path}/scoreboard`))
 }
 
 async function main() {
-  if (!TOPIC) throw new Error("NTFY_TOPIC is not set");
   if (process.argv.includes("--test")) {
-    await send({ title: "🏆 Score alerts are on", message: "You'll get Patriots, Celtics and Bruins starts and period scores, and Red Sox finals.",
-      click: "https://gw27z5pxxp-web.github.io/Gamecast-/", marker: `test.${Date.now()}`, tags: ["white_check_mark"] });
+    // Test alert to one person (TEST_PERSON), or everyone.
+    const who = (process.env.TEST_PERSON || "").toLowerCase();
+    for (const p of PEOPLE.filter((p) => !who || p.name.toLowerCase() === who)) {
+      await send(p.topic, { title: "🏆 Score alerts are on", message: `Hi ${p.name}! You'll get alerts for your teams: game starts, scores at the end of each quarter or period, and finals (just finals for baseball).`,
+        click: `https://gw27z5pxxp-web.github.io/Gamecast-/${p.name === "Dan" ? "" : p.name.toLowerCase() + "/"}`, marker: `test.${Date.now()}`, tags: ["white_check_mark"] });
+    }
     return;
   }
   const began = Date.now();
@@ -216,5 +240,5 @@ async function main() {
   }
 }
 
-export { pass, TEAMS };
+export { pass, PEOPLE };
 if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e); process.exit(1); });

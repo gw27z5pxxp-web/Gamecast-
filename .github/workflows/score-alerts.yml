@@ -13,6 +13,9 @@ on:
         description: "Send a test notification"
         type: boolean
         default: false
+      person:
+        description: "Test notification for just this person (blank = everyone)"
+        default: ""
       max_minutes:
         description: "How long this run watches before handing off"
         default: "320"
@@ -39,9 +42,10 @@ jobs:
       - name: Watch games and send alerts
         continue-on-error: true
         env:
-          # The ntfy topic Dan subscribes to. A repo secret named NTFY_TOPIC
-          # overrides this if you ever want to keep it out of the code.
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC || 'dan-scores-087e2525d603' }}
+          # Topics and teams are in .github/alerts/people.json. A repo secret
+          # named NTFY_TOPIC replaces Dan's topic if it is ever set.
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TEST_PERSON: ${{ inputs.person }}
           # Give IPv4/IPv6 connections more time before giving up.
           NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
           KEEP_GOING: ${{ inputs.test && '0' || '1' }}

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Dan",
+    "topic": "dan-scores-087e2525d603",
+    "teams": ["nfl:NE", "nba:BOS", "nhl:BOS", "mlb:BOS"]
+  },
+  {
+    "name": "Ryan",
+    "topic": "ryan-scores-a11301abadfb",
+    "teams": []
+  }
+]
