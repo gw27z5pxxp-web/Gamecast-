@@ -232,6 +232,10 @@ table.stand td:first-child { min-width: 150px; }
 .logo.sm { width: 20px; height: 20px; }
 .stand tr.fav td { font-weight: 700; }
 .stand tr.fav td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.recap { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; justify-items: start; }
+.recap .rh { font: 700 19px/1.2 var(--display); letter-spacing: .01em; text-wrap: balance; }
+.recap p { margin: 0; color: var(--muted); max-width: 65ch; }
+.rbtn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -660,7 +664,12 @@ async function lookupTeam(key, bg) {
   if (liveEv) return { state: "in", event: liveEv };
   // A game starting within 2 hours takes over from the last result.
   const SOON = 2 * 3600 * 1000;
-  const soon = e => e && new Date(e.date) - Date.now() <= SOON;
+  // Also from noon on game day, whatever time the game starts.
+  const soon = e => {
+    if (!e) return false;
+    const start = new Date(e.date), now = new Date();
+    return start - now <= SOON || (start.toDateString() === now.toDateString() && now.getHours() >= 12);
+  };
   const todayPre = t0.filter(e => stateOf(e) === "pre").sort(byDate)[0];
   if (soon(todayPre)) return { state: "pre", event: todayPre, upcoming: todayPre };
   const firstFound = sources => new Promise(res => {
@@ -910,7 +919,14 @@ function renderGame(lg, id, s, sbEv) {
   info.push(`<a href="https://www.cbssports.com/${lg}/scoreboard/" target="_blank" rel="noopener">CBS Sports scoreboard ↗</a>`);
   const refreshNote = state === "in" ? stamp(15) : stamp(0);
 
-  return `${bug}${sitHtml}
+  let recapHtml = "";
+  if (state === "post") {
+    const art = s.article || {};
+    const head = art.headline || "";
+    const desc = art.description || "";
+    recapHtml = `<section class="recap">${head ? `<div class="rh">${esc(head)}</div>` : ""}${desc ? `<p>${esc(desc)}</p>` : ""}<a class="rbtn" href="https://www.espn.com/${lg}/recap/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game recap on ESPN ↗</a></section>`;
+  }
+  return `${bug}${recapHtml}${sitHtml}
   <div class="cols"><div class="stack">${playsPanel}${scoringPanel}</div><div class="stack">${lineHtml}${wpHtml}${leadHtml}${tsHtml}</div></div>
   ${boxHtml}
   <div class="info">${info.join("<span aria-hidden=true>·</span>")}<span class="spacer"></span>${refreshNote}</div>${srcNote()}`;
@@ -949,7 +965,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261201011601";
+const BUILD = "20261201160053";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
