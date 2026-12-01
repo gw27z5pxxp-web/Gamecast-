@@ -227,6 +227,14 @@ table.stand td:first-child { min-width: 150px; }
 .recap { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; justify-items: start; }
 .recap .rh { font: 700 19px/1.2 var(--display); letter-spacing: .01em; text-wrap: balance; }
 .recap p { margin: 0; color: var(--muted); max-width: 65ch; }
+.rstory { width: 100%; }
+.rstory > summary { list-style: none; cursor: pointer; }
+.rstory > summary::-webkit-details-marker { display: none; }
+.rstory[open] > summary { background: var(--surface-2); color: var(--fg); }
+.rstory[open] > summary::after { content: " ▲"; }
+.rbody { margin-top: 12px; display: grid; gap: 10px; max-width: 65ch; line-height: 1.6; }
+.rbody p { margin: 0; color: var(--fg); }
+.rbody .rsrc { color: var(--muted); font-size: 12px; }
 .rbtn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
@@ -876,7 +884,12 @@ function renderGame(lg, id, s, sbEv) {
     const art = s.article || {};
     const head = art.headline || "";
     const desc = art.description || "";
-    recapHtml = `<section class="recap">${head ? `<div class="rh">${esc(head)}</div>` : ""}${desc ? `<p>${esc(desc)}</p>` : ""}<a class="rbtn" href="https://www.espn.com/${lg}/recap/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game recap on ESPN ↗</a></section>`;
+    const paras = storyParas(art.story);
+    const espnLink = `<a class="rbtn" href="https://www.espn.com/${lg}/recap/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game recap on ESPN ↗</a>`;
+    const full = paras.length
+      ? `<details class="rstory" data-k="recap"><summary class="rbtn">Read the recap</summary><div class="rbody">${paras.map(x => `<p>${esc(x)}</p>`).join("")}<p class="rsrc">Recap from ESPN</p></div></details>`
+      : espnLink;
+    recapHtml = `<section class="recap">${head ? `<div class="rh">${esc(head)}</div>` : ""}${desc ? `<p>${esc(desc)}</p>` : ""}${full}</section>`;
   }
   return `${bug}${recapHtml}${sitHtml}
   <div class="cols"><div class="stack">${playsPanel}${scoringPanel}</div><div class="stack">${lineHtml}${wpHtml}${leadHtml}${tsHtml}</div></div>
@@ -884,6 +897,16 @@ function renderGame(lg, id, s, sbEv) {
   <div class="info">${info.join("<span aria-hidden=true>·</span>")}<span class="spacer"></span>${refreshNote}</div>${srcNote()}`;
 }
 
+// ESPN sends the recap as HTML. Keep only the paragraph text, never the markup.
+function storyParas(html) {
+  if (!html) return [];
+  try {
+    const doc = new DOMParser().parseFromString(String(html), "text/html");
+    let ps = [...doc.querySelectorAll("p")].map(p => p.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (!ps.length) ps = (doc.body.textContent || "").split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+    return ps.slice(0, 60);
+  } catch (e) { return []; }
+}
 function diamond(sit) {
   const b = (on, x, y) => `<rect class="${on ? "on" : ""}" x="${x}" y="${y}" width="13" height="13" transform="rotate(45 ${x + 6.5} ${y + 6.5})"></rect>`;
   return `<svg class="diamond" viewBox="0 0 58 44" role="img" aria-label="Runners on base">${b(sit.onSecond, 22.5, 4)}${b(sit.onThird, 6, 20)}${b(sit.onFirst, 39, 20)}</svg>`;
@@ -916,7 +939,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261201160053";
+const BUILD = "20261201165019";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
