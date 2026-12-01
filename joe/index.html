@@ -232,6 +232,18 @@ table.stand td:first-child { min-width: 150px; }
 .logo.sm { width: 20px; height: 20px; }
 .stand tr.fav td { font-weight: 700; }
 .stand tr.fav td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.recap { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; justify-items: start; }
+.recap .rh { font: 700 19px/1.2 var(--display); letter-spacing: .01em; text-wrap: balance; }
+.recap p { margin: 0; color: var(--muted); max-width: 65ch; }
+.rstory { width: 100%; }
+.rstory > summary { list-style: none; cursor: pointer; }
+.rstory > summary::-webkit-details-marker { display: none; }
+.rstory[open] > summary { background: var(--surface-2); color: var(--fg); }
+.rstory[open] > summary::after { content: " ▲"; }
+.rbody { margin-top: 12px; display: grid; gap: 10px; max-width: 65ch; line-height: 1.6; }
+.rbody p { margin: 0; color: var(--fg); }
+.rbody .rsrc { color: var(--muted); font-size: 12px; }
+.rbtn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -658,6 +670,16 @@ async function lookupTeam(key, bg) {
   const t0 = (today?.events || []).filter(mine);
   const liveEv = t0.find(e => stateOf(e) === "in");
   if (liveEv) return { state: "in", event: liveEv };
+  // A game starting within 2 hours takes over from the last result.
+  const SOON = 2 * 3600 * 1000;
+  // Also from noon on game day, whatever time the game starts.
+  const soon = e => {
+    if (!e) return false;
+    const start = new Date(e.date), now = new Date();
+    return start - now <= SOON || (start.toDateString() === now.toDateString() && now.getHours() >= 12);
+  };
+  const todayPre = t0.filter(e => stateOf(e) === "pre").sort(byDate)[0];
+  if (soon(todayPre)) return { state: "pre", event: todayPre, upcoming: todayPre };
   const firstFound = sources => new Promise(res => {
     let left = sources.length;
     sources.forEach(p => p.then(list => { if (list.length) res(list); else if (--left === 0) res([]); }, () => { if (--left === 0) res([]); }));
@@ -674,6 +696,7 @@ async function lookupTeam(key, bg) {
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
   const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(1500)]);
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  if (soon(upcoming)) return { state: "pre", event: upcoming, upcoming };
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
   // Offseason: walk back twenty single days at a time (empty days answer fast) until a game turns up.
   for (let from = 5; !done.length && from < 200; from += 20) {
@@ -715,7 +738,9 @@ async function teamView(key, t, quiet) {
     const up = r.upcoming;
     banner = `<div class="banner"><span>No ${esc(T.name)} game on right now. Showing the <strong>last game</strong>, ${esc(fmtDay(r.event.date))}.</span>${up ? `<span>Next: <strong>${esc(up.shortName || up.name || "")}</strong>, ${esc(fmtWhen(up.date))}</span>` : ""}</div>`;
   } else if (r.state === "pre") {
-    banner = `<div class="banner"><span>Next ${esc(T.name)} game: <strong>${esc(fmtWhen(r.event.date))}</strong>. This page switches to live when it starts.</span></div>`;
+    const mins = Math.max(0, Math.round((new Date(r.event.date) - Date.now()) / 60000));
+    const inTxt = mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} hr ${mins % 60} min`;
+    banner = `<div class="banner"><span>${esc(T.name)} play <strong>${esc(r.event.shortName || "next")}</strong> at <strong>${esc(fmtTime(r.event.date))}</strong>, starting in ${esc(inTxt)}. This page switches to live at the start.</span></div>`;
   }
   const eventId = r.event.id;
   if (!quiet) main.innerHTML = banner + `<div class="grid">${gameCard(T.lg, r.event, "#game-" + T.lg + "-" + eventId)}</div><p class="stamp" style="margin-top:12px">Loading plays and box score…</p>`;
@@ -902,12 +927,34 @@ function renderGame(lg, id, s, sbEv) {
   info.push(`<a href="https://www.cbssports.com/${lg}/scoreboard/" target="_blank" rel="noopener">CBS Sports scoreboard ↗</a>`);
   const refreshNote = state === "in" ? stamp(15) : stamp(0);
 
-  return `${bug}${sitHtml}
+  let recapHtml = "";
+  if (state === "post") {
+    const art = s.article || {};
+    const head = art.headline || "";
+    const desc = art.description || "";
+    const paras = storyParas(art.story);
+    const espnLink = `<a class="rbtn" href="https://www.espn.com/${lg}/recap/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game recap on ESPN ↗</a>`;
+    const full = paras.length
+      ? `<details class="rstory" data-k="recap"><summary class="rbtn">Read the recap</summary><div class="rbody">${paras.map(x => `<p>${esc(x)}</p>`).join("")}<p class="rsrc">Recap from ESPN</p></div></details>`
+      : espnLink;
+    recapHtml = `<section class="recap">${head ? `<div class="rh">${esc(head)}</div>` : ""}${desc ? `<p>${esc(desc)}</p>` : ""}${full}</section>`;
+  }
+  return `${bug}${recapHtml}${sitHtml}
   <div class="cols"><div class="stack">${playsPanel}${scoringPanel}</div><div class="stack">${lineHtml}${wpHtml}${leadHtml}${tsHtml}</div></div>
   ${boxHtml}
   <div class="info">${info.join("<span aria-hidden=true>·</span>")}<span class="spacer"></span>${refreshNote}</div>${srcNote()}`;
 }
 
+// ESPN sends the recap as HTML. Keep only the paragraph text, never the markup.
+function storyParas(html) {
+  if (!html) return [];
+  try {
+    const doc = new DOMParser().parseFromString(String(html), "text/html");
+    let ps = [...doc.querySelectorAll("p")].map(p => p.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (!ps.length) ps = (doc.body.textContent || "").split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+    return ps.slice(0, 60);
+  } catch (e) { return []; }
+}
 function diamond(sit) {
   const b = (on, x, y) => `<rect class="${on ? "on" : ""}" x="${x}" y="${y}" width="13" height="13" transform="rotate(45 ${x + 6.5} ${y + 6.5})"></rect>`;
   return `<svg class="diamond" viewBox="0 0 58 44" role="img" aria-label="Runners on base">${b(sit.onSecond, 22.5, 4)}${b(sit.onThird, 6, 20)}${b(sit.onFirst, 39, 20)}</svg>`;
@@ -941,7 +988,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261130150233";
+const BUILD = "20261201165019";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
