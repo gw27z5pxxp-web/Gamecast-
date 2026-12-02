@@ -3,6 +3,8 @@
 // Who gets what is in people.json: each person has their own ntfy topic and
 // a list of teams as "league:ESPN abbreviation" (for example "nfl:NE").
 //
+// Tapping an alert opens that game on the person's own dashboard ("page").
+//
 // What it sends for each team:
 //   Football, basketball, hockey: game start, end of every quarter/period, final.
 //   Baseball: final score only.
@@ -76,19 +78,20 @@ async function sentMarkers(topic) {
     if (!line.trim()) continue;
     try {
       const m = JSON.parse(line);
-      const hit = /#alert=([\w.-]+)/.exec(m.click || "");
+      const hit = /[?&#]alert=([\w.-]+)/.exec(m.click || "");
       if (hit) set.add(hit[1]);
     } catch {}
   }
   return set;
 }
 
-async function send(topic, { title, message, click, marker, tags }) {
+// `click` is the dashboard page; `route` the view to open there (e.g. a game).
+async function send(topic, { title, message, click, route = "", marker, tags }) {
   const body = {
     topic,
     title,
     message,
-    click: `${click}#alert=${marker}`,
+    click: `${click}?alert=${marker}${route}`,
     tags,
     priority: 4,
   };
@@ -118,8 +121,9 @@ const scoreAfter = (c, k) =>
   (c.linescores || []).slice(0, k).reduce((s, l) => s + Number(l.value ?? l.displayValue ?? 0), 0);
 
 // Returns true if this game still needs watching.
-async function checkGame(team, ev, sent, now, topic) {
-  const send1 = (a) => send(topic, a);
+async function checkGame(team, ev, sent, now, person) {
+  // Tapping an alert opens this game on the person's own dashboard.
+  const send1 = (a) => send(person.topic, { ...a, click: person.page, route: `#game-${team.lg}-${ev.id}` });
   const comp = ev.competitions?.[0];
   if (!comp) return false;
   const { us, them } = sides(team, comp);
@@ -129,8 +133,6 @@ async function checkGame(team, ev, sent, now, topic) {
   const name = st.type?.name || "";
   const start = Date.parse(ev.date);
   const id = ev.id;
-  const click = ev.links?.find((l) => l.rel?.includes("summary"))?.href || ev.links?.[0]?.href ||
-    `https://www.espn.com/${team.lg}/game/_/gameId/${id}`;
   team = { ...team, name: nm(us) };
   const vs = `${team.name} ${us.homeAway === "home" ? "vs" : "at"} ${nm(them)}`;
   const line = (a, b) => `${team.name} ${a}, ${nm(them)} ${b}`;
@@ -144,7 +146,7 @@ async function checkGame(team, ev, sent, now, topic) {
       if (!sent.has(m)) {
         const tv = (comp.broadcasts || []).flatMap((b) => b.names || []).join(", ");
         await send1({ title: `${team.emoji} ${vs} has started`, message: tv ? `On ${tv}` : "Game on!",
-          click, marker: m, tags: ["loudspeaker"] });
+          marker: m, tags: ["loudspeaker"] });
       }
       // Periods finished so far. Only the latest one is sent, so a late start
       // doesn't fire a burst of old updates.
@@ -156,7 +158,7 @@ async function checkGame(team, ev, sent, now, topic) {
         const b = breakNow ? score(them) : scoreAfter(them, done);
         const label = periodLabel(team, done);
         await send1({ title: `${team.emoji} ${line(a, b)}`,
-          message: label[0].toUpperCase() + label.slice(1), click, marker: `${id}.p${done}`, tags: ["stopwatch"] });
+          message: label[0].toUpperCase() + label.slice(1), marker: `${id}.p${done}`, tags: ["stopwatch"] });
       }
     }
     return true;
@@ -172,7 +174,7 @@ async function checkGame(team, ev, sent, now, topic) {
       if (team.unit === "inning" && /^\d+$/.test(extra)) extra = `${extra} innings`;
       const result = us.winner || a > b ? `${team.name} win` : a === b ? "Tie" : `${team.name} lose`;
       await send1({ title: `${team.emoji} Final: ${line(a, b)}`,
-        message: extra ? `${result} (${extra})` : result, click, marker: m,
+        message: extra ? `${result} (${extra})` : result, marker: m,
         tags: [us.winner || a > b ? "tada" : "checkered_flag"] });
     }
     return false;
@@ -203,7 +205,7 @@ async function pass(fetchBoard = (lg) => getJSON(`${ESPN}/${LEAGUES[lg].path}/sc
       for (const ev of board.events || []) {
         if (!ev.competitions?.[0] || !sides(team, ev.competitions[0]).us) continue;
         sent ||= await sentMarkers(person.topic); // only read ntfy when one of their teams plays
-        if (await checkGame(team, ev, sent, now, person.topic)) watching = true;
+        if (await checkGame(team, ev, sent, now, person)) watching = true;
       }
     }
   }
@@ -217,7 +219,7 @@ async function main() {
     const who = (process.env.TEST_PERSON || "").toLowerCase();
     for (const p of PEOPLE.filter((p) => !who || p.name.toLowerCase() === who)) {
       await send(p.topic, { title: "🏆 Score alerts are on", message: `Hi ${p.name}! You'll get alerts for your teams: game starts, scores at the end of each quarter or period, and finals (just finals for baseball).`,
-        click: `https://gw27z5pxxp-web.github.io/Gamecast-/${p.name === "Dan" ? "" : p.name.toLowerCase() + "/"}`, marker: `test.${Date.now()}`, tags: ["white_check_mark"] });
+        click: p.page, marker: `test.${Date.now()}`, tags: ["white_check_mark"] });
     }
     return;
   }

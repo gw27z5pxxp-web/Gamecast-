@@ -2,11 +2,18 @@
   {
     "name": "Dan",
     "topic": "dan-scores-087e2525d603",
-    "teams": ["nfl:NE", "nba:BOS", "nhl:BOS", "mlb:BOS"]
+    "teams": [
+      "nfl:NE",
+      "nba:BOS",
+      "nhl:BOS",
+      "mlb:BOS"
+    ],
+    "page": "https://gw27z5pxxp-web.github.io/Gamecast-/"
   },
   {
     "name": "Ryan",
     "topic": "ryan-scores-a11301abadfb",
-    "teams": []
+    "teams": [],
+    "page": "https://gw27z5pxxp-web.github.io/Gamecast-/ryan/"
   }
 ]
