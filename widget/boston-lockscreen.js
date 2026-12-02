@@ -43,9 +43,34 @@ function toGame(team, ev) {
     date: new Date(ev.date || comp.date),
     home: us.homeAway === "home",
     opp: (them.team && them.team.abbreviation) || "OPP",
+    usLogo: logoUrl(team, us),
+    themLogo: logoUrl(team, them),
     us: scoreOf(us),
     them: scoreOf(them),
   };
+}
+
+// Small team logo from ESPN's image server.
+function logoUrl(team, c) {
+  const abbr = (c.team && c.team.abbreviation) || "";
+  const src = (c.team && (c.team.logo || (c.team.logos && c.team.logos[0] && c.team.logos[0].href))) ||
+    `https://a.espncdn.com/i/teamlogos/${team.path.split("/")[1]}/500/${abbr.toLowerCase()}.png`;
+  const path = src.replace(/^https?:\/\/a\.espncdn\.com/, "");
+  return path.startsWith("/i/") ? `https://a.espncdn.com/combiner/i?img=${path}&w=60&h=60` : src;
+}
+
+// Tries the small resized logo first, then the full-size one.
+async function loadImage(url) {
+  const full = decodeURIComponent((/[?&]img=([^&]+)/.exec(url) || [])[1] || "");
+  for (const u of [url, full && "https://a.espncdn.com" + full]) {
+    if (!u) continue;
+    try {
+      const r = new Request(u);
+      r.timeoutInterval = 10;
+      return await r.loadImage();
+    } catch (e) {}
+  }
+  return null;
 }
 
 async function gameFor(team) {
@@ -97,7 +122,7 @@ function liveText(g) {
 }
 
 function line(g, now) {
-  if (g.state === "in") return `${g.team.emoji} ${g.us}-${g.them} ${g.opp} · ${liveText(g)}`;
+  if (g.state === "in") return `${g.team.abbr} ${g.us}-${g.them} ${g.opp} · ${liveText(g)}`;
   if (g.state === "post") {
     const u = Number(g.us), t = Number(g.them);
     const res = u > t ? "W" : u < t ? "L" : "T";
@@ -144,13 +169,46 @@ async function build() {
       t.centerAlignText();
     }
   } else {
-    // Rectangular (the main lock screen size): up to 3 games.
-    const shown = games.slice(0, 3);
+    // Rectangular (the main lock screen size): logo, team and score for
+    // each side, then the game clock. Two games at once share the space.
+    const shown = games.slice(0, 2);
+    const big = shown.length === 1;
+    const logo = big ? 20 : 15;
+    const font = big ? 17 : 13;
     for (const g of shown) {
-      const t = w.addText(line(g, now));
-      t.font = g.state === "in" ? Font.boldSystemFont(13) : Font.mediumSystemFont(13);
-      t.lineLimit = 1;
-      t.minimumScaleFactor = 0.7;
+      const [a, b] = await Promise.all([loadImage(g.usLogo), loadImage(g.themLogo)]);
+      const row = w.addStack();
+      row.layoutHorizontally();
+      row.centerAlignContent();
+      const side = (img, abbr, score) => {
+        if (img) {
+          const i = row.addImage(img);
+          i.imageSize = new Size(logo, logo);
+          row.addSpacer(3);
+        }
+        const t = row.addText(`${abbr} ${score}`);
+        t.font = Font.boldSystemFont(font);
+        t.lineLimit = 1;
+        t.minimumScaleFactor = 0.6;
+      };
+      side(a, g.team.abbr, g.us);
+      row.addSpacer(big ? 10 : 6);
+      side(b, g.opp, g.them);
+      if (!big) {
+        row.addSpacer(6);
+        const c = row.addText(liveText(g));
+        c.font = Font.mediumSystemFont(12);
+        c.lineLimit = 1;
+        c.minimumScaleFactor = 0.6;
+      }
+      row.addSpacer();
+      if (big) {
+        w.addSpacer(2);
+        const c = w.addText(`${g.team.name} · ${liveText(g)}`);
+        c.font = Font.mediumSystemFont(13);
+        c.lineLimit = 1;
+        c.minimumScaleFactor = 0.7;
+      }
     }
   }
 
