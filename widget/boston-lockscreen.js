@@ -1,6 +1,6 @@
 // BOSTON_WIDGET: Boston scores for the iPhone lock screen (Scriptable app).
-// Shows live scores first, then recent finals, then the next game times for
-// the Patriots, Celtics, Bruins and Red Sox. Tapping it opens the dashboard.
+// Shows the score only while a Patriots, Celtics, Bruins or Red Sox game is
+// live; otherwise the widget stays blank. Tapping it opens the dashboard.
 // Data: ESPN's public feed (same as the dashboard).
 
 const DASHBOARD = "https://gw27z5pxxp-web.github.io/Gamecast-/";
@@ -124,29 +124,28 @@ function pick(games, now) {
 async function build() {
   const now = new Date();
   const family = config.widgetFamily || "accessoryRectangular";
-  const games = pick(await Promise.all(TEAMS.map(gameFor)), now);
+  const all = pick(await Promise.all(TEAMS.map(gameFor)), now);
+  const games = all.filter((g) => g.state === "in"); // live games only
   const w = new ListWidget();
   w.url = DASHBOARD;
 
   if (family === "accessoryInline") {
-    w.addText(games.length ? line(games[0], now) : "Boston: no games soon");
+    w.addText(games.length ? line(games[0], now) : " ");
   } else if (family === "accessoryCircular") {
-    w.addAccessoryWidgetBackground = true;
     const g = games[0];
-    const top = w.addText(g ? g.team.emoji : "🏟️");
-    top.font = Font.systemFont(16);
-    top.centerAlignText();
-    const t = w.addText(g ? shortLine(g, now).replace(/^\S+ /, "") : "—");
-    t.font = Font.boldSystemFont(12);
-    t.minimumScaleFactor = 0.6;
-    t.centerAlignText();
+    if (g) w.addAccessoryWidgetBackground = true;
+    if (g) {
+      const top = w.addText(g.team.emoji);
+      top.font = Font.systemFont(16);
+      top.centerAlignText();
+      const t = w.addText(shortLine(g, now).replace(/^\S+ /, ""));
+      t.font = Font.boldSystemFont(12);
+      t.minimumScaleFactor = 0.6;
+      t.centerAlignText();
+    }
   } else {
     // Rectangular (the main lock screen size): up to 3 games.
     const shown = games.slice(0, 3);
-    if (!shown.length) {
-      const t = w.addText("No Boston games soon");
-      t.font = Font.mediumSystemFont(13);
-    }
     for (const g of shown) {
       const t = w.addText(line(g, now));
       t.font = g.state === "in" ? Font.boldSystemFont(13) : Font.mediumSystemFont(13);
@@ -157,7 +156,7 @@ async function build() {
 
   // Ask iOS to refresh often during live games (iOS decides the real timing).
   const live = games.some((g) => g.state === "in");
-  const soon = games.some((g) => g.state === "pre" && g.date - now < 3600e3);
+  const soon = all.some((g) => g.state === "pre" && g.date - now < 3600e3);
   w.refreshAfterDate = new Date(Date.now() + (live || soon ? 5 : 30) * 60e3);
   return w;
 }
