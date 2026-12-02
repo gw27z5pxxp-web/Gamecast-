@@ -928,14 +928,16 @@ function renderGame(lg, id, s, sbEv) {
   const refreshNote = state === "in" ? stamp(15) : stamp(0);
 
   let recapHtml = "";
-  if (state === "post") {
+  if (state === "post" || state === "pre") {
+    const pre = state === "pre";
+    const kind = pre ? "preview" : "recap";
     const art = s.article || {};
     const head = art.headline || "";
     const desc = art.description || "";
     const paras = storyParas(art.story);
-    const espnLink = `<a class="rbtn" href="https://www.espn.com/${lg}/recap/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game recap on ESPN ↗</a>`;
+    const espnLink = `<a class="rbtn" href="https://www.espn.com/${lg}/${kind}/_/gameId/${esc(id)}" target="_blank" rel="noopener">Game ${kind} on ESPN ↗</a>`;
     const full = paras.length
-      ? `<details class="rstory" data-k="recap"><summary class="rbtn">Read the recap</summary><div class="rbody">${paras.map(x => `<p>${esc(x)}</p>`).join("")}<p class="rsrc">Recap from ESPN</p></div></details>`
+      ? `<details class="rstory" data-k="${kind}"><summary class="rbtn">Read the ${kind}</summary><div class="rbody">${paras.map(x => `<p>${esc(x)}</p>`).join("")}<p class="rsrc">${pre ? "Preview" : "Recap"} from ESPN</p></div></details>`
       : espnLink;
     recapHtml = `<section class="recap">${head ? `<div class="rh">${esc(head)}</div>` : ""}${desc ? `<p>${esc(desc)}</p>` : ""}${full}</section>`;
   }
@@ -988,7 +990,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261201165019";
+const BUILD = "20261202002842";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
