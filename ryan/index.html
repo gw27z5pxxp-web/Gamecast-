@@ -254,6 +254,15 @@ table.stand td:first-child { min-width: 150px; }
 .slink { text-align: center; padding: 9px 6px; font: 700 13px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; color: var(--accent); }
 .slink + .slink { border-left: 1px solid var(--line); }
 .slink:hover { background: var(--surface); }
+.swipe { min-width: 0; display: grid; gap: 6px; }
+.slides { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain; }
+.slides::-webkit-scrollbar { display: none; }
+.slide { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; display: grid; align-content: start; }
+.dots { display: flex; justify-content: center; gap: 14px; }
+.dots button { border: 0; background: none; padding: 2px 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font: 600 11px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: inline-block; }
+.dots button.on { color: var(--fg); }
+.dots button.on i { background: var(--accent); }
 .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
 .half { min-width: 0; display: grid; gap: 4px; align-content: start; }
 .half + .half { border-left: 1px dashed var(--line); padding-left: 12px; }
@@ -498,6 +507,36 @@ function halfGame(lg, ev, label) {
   const when = state === "post" ? `<span class="pill final">${esc(ev.status?.type?.shortDetail || "Final")}</span> ${esc(fmtDay(ev.date))}` : esc(fmtWhen(ev.date));
   return `<div class="half"><div class="hl">${esc(label)}</div><div class="hw">${when}</div>${row(a, h)}${row(h, a)}</div>`;
 }
+const swipePos = {};
+function setupSwipes() {
+  main.querySelectorAll(".swipe").forEach(w => {
+    const k = w.dataset.k, sl = w.querySelector(".slides"), kids = sl.children, dots = w.querySelectorAll(".dots button");
+    const show = i => { dots.forEach((d, j) => d.classList.toggle("on", j === i)); };
+    const idx = swipePos[k] ?? Number(w.dataset.start || 0);
+    const step = () => Math.max(1, kids[1].offsetLeft - kids[0].offsetLeft);
+    // Place without snapping animation, then turn snapping back on.
+    sl.style.scrollSnapType = "none";
+    sl.scrollLeft = idx * step();
+    show(idx);
+    requestAnimationFrame(() => { sl.scrollLeft = idx * step(); sl.style.scrollSnapType = ""; });
+    // Remember only where the viewer swiped to, not where the page placed it.
+    let touched = false;
+    ["pointerdown", "touchstart", "wheel", "keydown"].forEach(ev => sl.addEventListener(ev, () => { touched = true; }, { passive: true }));
+    sl.addEventListener("scroll", () => {
+      const i = Math.min(kids.length - 1, Math.round(sl.scrollLeft / step()));
+      show(i);
+      if (touched) swipePos[k] = i;
+    }, { passive: true });
+    dots.forEach(d => d.addEventListener("click", e => { e.preventDefault(); const i = Number(d.dataset.go); swipePos[k] = i; sl.scrollTo({ left: i * step(), behavior: "smooth" }); }));
+  });
+}
+window.addEventListener("resize", () => main.querySelectorAll(".swipe").forEach(w => {
+  const sl = w.querySelector(".slides"), kids = sl.children;
+  const on = [...w.querySelectorAll(".dots button")].findIndex(d => d.classList.contains("on"));
+  sl.style.scrollSnapType = "none";
+  sl.scrollLeft = Math.max(0, on) * (kids[1].offsetLeft - kids[0].offsetLeft);
+  requestAnimationFrame(() => { sl.style.scrollSnapType = ""; });
+}));
 function storyLinks(lg, evs) {
   const links = evs.filter(Boolean).map(ev => {
     const st = stateOf(ev);
@@ -525,11 +564,18 @@ async function homeView(t, quiet) {
     if (r.state === "in") live = true;
     const lg = TEAMS[k].lg;
     const ph = phaseOf(lg, r);
-    if (ph === "split") return `<div class="cwrap">${splitCard(k, r)}${storyLinks(lg, [r.event, r.upcoming])}</div>`;
-    if (ph === "next") return `<div class="cwrap">${gameCard(lg, r.upcoming, `#${k}`, TEAMS[k].name + " · next game")}${storyLinks(lg, [r.upcoming])}</div>`;
+    if (r.state === "post" && r.upcoming) {
+      // Swipe left for the next game, right for the last one. Opens on the next game once
+      // 24 hours have passed since the last one ended.
+      const nm = TEAMS[k].name;
+      const last = `<div class="cwrap">${gameCard(lg, r.event, `#game-${lg}-${r.event.id}`, nm + " · last game")}${storyLinks(lg, [r.event])}</div>`;
+      const next = `<div class="cwrap">${gameCard(lg, r.upcoming, `#game-${lg}-${r.upcoming.id}`, nm + " · next game")}${storyLinks(lg, [r.upcoming])}</div>`;
+      return `<div class="swipe" data-k="${k}" data-start="${ph === "next" ? 1 : 0}"><div class="slides" tabindex="0" aria-label="${esc(nm)}: swipe for last and next game"><div class="slide">${last}</div><div class="slide">${next}</div></div><div class="dots" aria-hidden="true"><button type="button" tabindex="-1" data-go="0"><i></i>Last</button><button type="button" tabindex="-1" data-go="1">Next<i></i></button></div></div>`;
+    }
     return `<div class="cwrap">` + gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game")) + storyLinks(lg, [r.event]) + `</div>`;
   });
-  main.innerHTML = `<div class="head"><h1>Ryan’s teams</h1><span class="sub">Tap a team for its live game or last result</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
+  main.innerHTML = `<div class="head"><h1>Ryan’s teams</h1><span class="sub">Tap a team for its live game or last result. Swipe a card for the next game.</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
+  setupSwipes();
   return live;
   };
   if (!quiet) draw();
@@ -1067,7 +1113,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205144902";
+const BUILD = "20261205145320";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
