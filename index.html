@@ -562,6 +562,12 @@ async function homeView(t, quiet) {
     if (r.state === "in") live = true;
     const lg = TEAMS[k].lg;
     const ph = phaseOf(lg, r);
+    if (r.state === "pre" && r.last) {
+      const nm = TEAMS[k].name;
+      const last = `<div class="cwrap">${gameCard(lg, r.last, `#game-${lg}-${r.last.id}`, nm + " · last game")}${storyLinks(lg, [r.last])}</div>`;
+      const next = `<div class="cwrap">${gameCard(lg, r.event, `#${k}`, nm + " · next game")}${storyLinks(lg, [r.event])}</div>`;
+      return `<div class="swipe" data-k="${k}" data-start="1"><div class="slides" tabindex="0" aria-label="${esc(nm)}: swipe for last and next game"><div class="slide">${last}</div><div class="slide">${next}</div></div><div class="sdots" aria-hidden="true"><button type="button" tabindex="-1" data-go="0"><i></i>Last</button><button type="button" tabindex="-1" data-go="1">Next<i></i></button></div></div>`;
+    }
     if (r.state === "post") {
       // Swipe left for the next game, right for the last one. Opens on the next game once
       // 24 hours have passed since the last one ended.
@@ -760,7 +766,7 @@ async function lookupTeam(key, bg) {
     return start - now <= SOON || (start.toDateString() === now.toDateString() && now.getHours() >= 12);
   };
   const todayPre = t0.filter(e => stateOf(e) === "pre").sort(byDate)[0];
-  if (soon(todayPre)) return { state: "pre", event: todayPre, upcoming: todayPre };
+  const soonNow = soon(todayPre);
   const firstFound = sources => new Promise(res => {
     let left = sources.length;
     sources.forEach(p => p.then(list => { if (list.length) res(list); else if (--left === 0) res([]); }, () => { if (--left === 0) res([]); }));
@@ -771,7 +777,7 @@ async function lookupTeam(key, bg) {
   let done = past(today);
   if (!done.length) done = (await Promise.race([
     firstFound([singlesP.then(arr => arr.flatMap(past)), backP.then(past)]),
-    wait(saved?.id ? 3500 : 12000),
+    wait(soonNow ? 2500 : saved?.id ? 3500 : 12000),
     singlesP.then(() => wait(2500)),
   ])) || [];
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
@@ -789,7 +795,12 @@ async function lookupTeam(key, bg) {
       setTimeout(() => res(null), 6000);
     });
   }
-  if (soon(upcoming)) return { state: "pre", event: upcoming, upcoming };
+  // Game coming up soon: show it, but keep the last game so the card can swipe back to it.
+  if (soon(upcoming)) {
+    const last = done.slice().sort((x, y) => byDate(y, x))[0] || null;
+    if (last) store.set(lastKey, JSON.stringify(last));
+    return { state: "pre", event: upcoming, upcoming, last };
+  }
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
   // Offseason: walk back twenty single days at a time (empty days answer fast) until a game turns up.
   for (let from = 5; !done.length && from < 200; from += 20) {
@@ -1092,7 +1103,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205145754";
+const BUILD = "20261205162103";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
