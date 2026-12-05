@@ -258,11 +258,12 @@ table.stand td:first-child { min-width: 150px; }
 .slides { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; overscroll-behavior-x: contain; }
 .slides::-webkit-scrollbar { display: none; }
 .slide { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; display: grid; align-content: start; }
-.dots { display: flex; justify-content: center; gap: 14px; }
-.dots button { border: 0; background: none; padding: 2px 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font: 600 11px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: inline-block; }
-.dots button.on { color: var(--fg); }
-.dots button.on i { background: var(--accent); }
+.slides { touch-action: pan-x pan-y; }
+.sdots { display: flex; justify-content: center; gap: 14px; }
+.sdots button { border: 0; background: none; padding: 2px 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font: 600 11px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.sdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: inline-block; }
+.sdots button.on { color: var(--fg); }
+.sdots button.on i { background: var(--accent); }
 .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
 .half { min-width: 0; display: grid; gap: 4px; align-content: start; }
 .half + .half { border-left: 1px dashed var(--line); padding-left: 12px; }
@@ -510,7 +511,7 @@ function halfGame(lg, ev, label) {
 const swipePos = {};
 function setupSwipes() {
   main.querySelectorAll(".swipe").forEach(w => {
-    const k = w.dataset.k, sl = w.querySelector(".slides"), kids = sl.children, dots = w.querySelectorAll(".dots button");
+    const k = w.dataset.k, sl = w.querySelector(".slides"), kids = sl.children, dots = w.querySelectorAll(".sdots button");
     const show = i => { dots.forEach((d, j) => d.classList.toggle("on", j === i)); };
     const idx = swipePos[k] ?? Number(w.dataset.start || 0);
     const step = () => Math.max(1, kids[1].offsetLeft - kids[0].offsetLeft);
@@ -522,6 +523,18 @@ function setupSwipes() {
     // Remember only where the viewer swiped to, not where the page placed it.
     let touched = false;
     ["pointerdown", "touchstart", "wheel", "keydown"].forEach(ev => sl.addEventListener(ev, () => { touched = true; }, { passive: true }));
+    // Backup for phones where the card doesn't scroll sideways by itself: a clear sideways
+    // swipe that didn't move it flips the card.
+    let tx = 0, ty = 0, tl = 0;
+    sl.addEventListener("touchstart", e => { const t = e.touches[0]; tx = t.clientX; ty = t.clientY; tl = sl.scrollLeft; }, { passive: true });
+    sl.addEventListener("touchend", e => {
+      const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+      if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5 || Math.abs(sl.scrollLeft - tl) > 8) return;
+      const cur = Math.round(sl.scrollLeft / step());
+      const i = Math.max(0, Math.min(kids.length - 1, cur + (dx < 0 ? 1 : -1)));
+      swipePos[k] = i; show(i);
+      sl.scrollTo({ left: i * step(), behavior: "smooth" });
+    }, { passive: true });
     sl.addEventListener("scroll", () => {
       const i = Math.min(kids.length - 1, Math.round(sl.scrollLeft / step()));
       show(i);
@@ -532,7 +545,7 @@ function setupSwipes() {
 }
 window.addEventListener("resize", () => main.querySelectorAll(".swipe").forEach(w => {
   const sl = w.querySelector(".slides"), kids = sl.children;
-  const on = [...w.querySelectorAll(".dots button")].findIndex(d => d.classList.contains("on"));
+  const on = [...w.querySelectorAll(".sdots button")].findIndex(d => d.classList.contains("on"));
   sl.style.scrollSnapType = "none";
   sl.scrollLeft = Math.max(0, on) * (kids[1].offsetLeft - kids[0].offsetLeft);
   requestAnimationFrame(() => { sl.style.scrollSnapType = ""; });
@@ -564,13 +577,16 @@ async function homeView(t, quiet) {
     if (r.state === "in") live = true;
     const lg = TEAMS[k].lg;
     const ph = phaseOf(lg, r);
-    if (r.state === "post" && r.upcoming) {
+    if (r.state === "post") {
       // Swipe left for the next game, right for the last one. Opens on the next game once
       // 24 hours have passed since the last one ended.
       const nm = TEAMS[k].name;
       const last = `<div class="cwrap">${gameCard(lg, r.event, `#game-${lg}-${r.event.id}`, nm + " · last game")}${storyLinks(lg, [r.event])}</div>`;
-      const next = `<div class="cwrap">${gameCard(lg, r.upcoming, `#game-${lg}-${r.upcoming.id}`, nm + " · next game")}${storyLinks(lg, [r.upcoming])}</div>`;
-      return `<div class="swipe" data-k="${k}" data-start="${ph === "next" ? 1 : 0}"><div class="slides" tabindex="0" aria-label="${esc(nm)}: swipe for last and next game"><div class="slide">${last}</div><div class="slide">${next}</div></div><div class="dots" aria-hidden="true"><button type="button" tabindex="-1" data-go="0"><i></i>Last</button><button type="button" tabindex="-1" data-go="1">Next<i></i></button></div></div>`;
+      const off = lg === "mlb" && [10, 11, 0, 1].includes(new Date().getMonth());
+      const next = r.upcoming
+        ? `<div class="cwrap">${gameCard(lg, r.upcoming, `#game-${lg}-${r.upcoming.id}`, nm + " · next game")}${storyLinks(lg, [r.upcoming])}</div>`
+        : `<div class="card nonext"><div class="top"><span><b>${esc(nm)} · next game</b></span></div><div class="empty">${off ? "Offseason. Games return with spring training in late February." : "The next game isn't on ESPN's schedule yet."}</div></div>`;
+      return `<div class="swipe" data-k="${k}" data-start="${ph === "next" ? 1 : 0}"><div class="slides" tabindex="0" aria-label="${esc(nm)}: swipe for last and next game"><div class="slide">${last}</div><div class="slide">${next}</div></div><div class="sdots" aria-hidden="true"><button type="button" tabindex="-1" data-go="0"><i></i>Last</button><button type="button" tabindex="-1" data-go="1">Next<i></i></button></div></div>`;
     }
     return `<div class="cwrap">` + gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game")) + storyLinks(lg, [r.event]) + `</div>`;
   });
@@ -807,8 +823,20 @@ async function lookupTeam(key, bg) {
     singlesP.then(() => wait(2500)),
   ])) || [];
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
-  const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(4000)]);
-  const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  // Next game: the 10-day range, raced against single days (some phones never get the range back).
+  const nextOf = list => list.filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
+  let upcoming = t0.find(e => stateOf(e) === "pre") || null;
+  if (!upcoming) {
+    const daysP = Promise.all(Array.from({ length: 8 }, (_, i) => scoreboard(lg, `?dates=${ymd(i + 1)}`, 300000, bg).catch(() => null)))
+      .then(arr => nextOf(arr.flatMap(d => d?.events || [])));
+    upcoming = await new Promise(res => {
+      let left = 2;
+      const take = v => { if (v) res(v); else if (--left === 0) res(null); };
+      aheadP.then(d => take(nextOf(d?.events || [])), () => take(null));
+      daysP.then(take, () => take(null));
+      setTimeout(() => res(null), 6000);
+    });
+  }
   if (soon(upcoming)) return { state: "pre", event: upcoming, upcoming };
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
   // Offseason: walk back twenty single days at a time (empty days answer fast) until a game turns up.
@@ -1113,7 +1141,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205145320";
+const BUILD = "20261205145754";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
