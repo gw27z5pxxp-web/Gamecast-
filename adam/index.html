@@ -244,6 +244,23 @@ table.stand td:first-child { min-width: 150px; }
 .rbody p { margin: 0; color: var(--fg); }
 .rbody .rsrc { color: var(--muted); font-size: 12px; }
 .rbtn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
+.cwrap { display: grid; min-width: 0; }
+.cwrap > .card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.cwrap > .card:last-child { border-radius: 10px; }
+.slinks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; background: var(--surface-2); overflow: hidden; }
+.slink { text-align: center; padding: 9px 6px; font: 700 13px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; color: var(--accent); }
+.slink + .slink { border-left: 1px solid var(--line); }
+.slink:hover { background: var(--surface); }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.half { min-width: 0; display: grid; gap: 4px; align-content: start; }
+.half + .half { border-left: 1px dashed var(--line); padding-left: 12px; }
+.half:first-child { padding-right: 12px; }
+.half .hl { font: 700 12px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.half .hw { font-size: 12px; color: var(--muted); min-height: 22px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.hrow { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; }
+.hrow .nm { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow .sc { font: 700 20px/1 var(--display); }
+.hrow.lose .nm, .hrow.lose .sc { color: var(--muted); }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
 </style>
 </head>
@@ -425,14 +442,14 @@ function route() {
   if (!h) h = store.get("ss:" + PAGE.key + ":last") || "home";
   const sv = h.match(/^(nfl|nba|nhl|mlb)-standings$/);
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("ss:" + PAGE.key + ":last", h);
-  const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)$/);
+  const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)(?:-(recap|preview))?$/);
   setActive(g ? g[1] : sv ? sv[1] : h);
   if (sv) return standingsView(sv[1], t, q);
   if (h === "myteams") return pickView(t);
   if (h === "home") return Object.keys(TEAMS).length ? homeView(t, q) : pickView(t);
   if (LEAGUES[h]) return leagueView(h, t, q);
   if (TEAMS[h]) return teamView(h, t, q);
-  if (g) return gameView(g[1], g[2], t, { quiet: q });
+  if (g) return gameView(g[1], g[2], t, { quiet: q, open: g[3] });
   return homeView(t, q);
 }
 window.addEventListener("hashchange", () => { dayOffset = 0; route(); });
@@ -449,6 +466,43 @@ main.addEventListener("click", e => {
 });
 
 /* ---------- Home: my teams at a glance ---------- */
+// After a game: last game only, then from 6 AM the next morning a split card (last | next),
+// then 24 hours after it ended, the next game only. ESPN gives no end time, so estimate it.
+const GAME_HOURS = { nfl: 3.25, nba: 2.5, nhl: 2.5, mlb: 3 };
+function phaseOf(lg, r) {
+  if (!r || r.state !== "post" || !r.upcoming) return r?.state;
+  const end = new Date(new Date(r.event.date).getTime() + GAME_HOURS[lg] * 3600000);
+  const now = new Date();
+  if (now - end >= 24 * 3600000) return "next";
+  const morning = new Date(end); morning.setDate(morning.getDate() + 1); morning.setHours(6, 0, 0, 0);
+  return now >= morning ? "split" : "post";
+}
+function halfGame(lg, ev, label) {
+  const c = ev.competitions?.[0] || {};
+  const state = stateOf(ev);
+  const [a, h] = homeAway(c.competitors || []);
+  if (!a || !h) return "";
+  const row = (x, o) => {
+    const lose = state === "post" && Number(scoreOf(x)) < Number(scoreOf(o));
+    return `<div class="hrow${lose ? " lose" : ""}">${logoImg(x.team, "logo sm")}<span class="nm">${esc(x.team?.abbreviation || x.team?.shortDisplayName)}</span><span class="sc num">${state === "pre" ? "" : esc(scoreOf(x))}</span></div>`;
+  };
+  const when = state === "post" ? `<span class="pill final">${esc(ev.status?.type?.shortDetail || "Final")}</span> ${esc(fmtDay(ev.date))}` : esc(fmtWhen(ev.date));
+  return `<div class="half"><div class="hl">${esc(label)}</div><div class="hw">${when}</div>${row(a, h)}${row(h, a)}</div>`;
+}
+function storyLinks(lg, evs) {
+  const links = evs.filter(Boolean).map(ev => {
+    const st = stateOf(ev);
+    if (st === "post") return `<a class="slink" href="#game-${lg}-${esc(ev.id)}-recap">Recap</a>`;
+    if (st === "pre") return `<a class="slink" href="#game-${lg}-${esc(ev.id)}-preview">Preview</a>`;
+    return "";
+  }).filter(Boolean);
+  return links.length ? `<div class="slinks">${links.join("")}</div>` : "";
+}
+function splitCard(k, r) {
+  const T = TEAMS[k];
+  return `<a class="card split" href="#${k}"><div class="top"><span><b>${esc(T.name)}</b></span></div><div class="halves">${halfGame(T.lg, r.event, "Last game")}${halfGame(T.lg, r.upcoming, "Next game")}</div></a>`;
+}
+
 async function homeView(t, quiet) {
   refresh = () => homeView(t, true);
   const keys = Object.keys(TEAMS);
@@ -460,7 +514,11 @@ async function homeView(t, quiet) {
     if (r === undefined) return `<div class="skel"></div>`;
     if (!r || !r.event) return `<a class="card" href="#${k}"><div class="top"><span>${esc(TEAMS[k].name)}</span></div><div class="empty">No recent game found.</div></a>`;
     if (r.state === "in") live = true;
-    return gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game"));
+    const lg = TEAMS[k].lg;
+    const ph = phaseOf(lg, r);
+    if (ph === "split") return `<div class="cwrap">${splitCard(k, r)}${storyLinks(lg, [r.event, r.upcoming])}</div>`;
+    if (ph === "next") return `<div class="cwrap">${gameCard(lg, r.upcoming, `#${k}`, TEAMS[k].name + " · next game")}${storyLinks(lg, [r.upcoming])}</div>`;
+    return `<div class="cwrap">` + gameCard(TEAMS[k].lg, r.event, `#${k}`, TEAMS[k].name + (r.state === "in" ? "" : r.state === "post" ? " · last game" : " · next game")) + storyLinks(lg, [r.event]) + `</div>`;
   });
   main.innerHTML = `<div class="head"><h1>Adam’s teams</h1><span class="sub">Tap a team for its live game or last result</span><span class="spacer"></span>${stamp(live ? 30 : 0)}</div><div class="grid">${cards.join("")}</div>${srcNote()}`;
   return live;
@@ -694,7 +752,7 @@ async function lookupTeam(key, bg) {
     singlesP.then(() => wait(2500)),
   ])) || [];
   if (!done.length && saved?.id) { done = [saved]; remember([saved]); }
-  const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(1500)]);
+  const ahead = t0.some(e => stateOf(e) === "pre") ? null : await Promise.race([aheadP, wait(4000)]);
   const upcoming = t0.find(e => stateOf(e) === "pre") || (ahead?.events || []).filter(mine).filter(e => stateOf(e) === "pre").sort(byDate)[0] || null;
   if (soon(upcoming)) return { state: "pre", event: upcoming, upcoming };
   if (!today && !done.length && !upcoming && !(await backP)) throw new Error("Load failed");
@@ -733,8 +791,11 @@ async function teamView(key, t, quiet) {
   try { r = await findTeamGame(key, quiet ? 10000 : 60000); } catch (err) { if (t === token) showError(err, () => teamView(key, t)); return; }
   if (t !== token) return;
   if (!r.event) { const off = T.lg === "mlb" && [10, 11, 0, 1].includes(new Date().getMonth()); main.innerHTML = off ? `<div class="msg"><strong>It's the offseason</strong>Baseball is on break. ${esc(T.name)} games return with spring training in late February.</div>` : `<div class="msg"><strong>No games found</strong>ESPN has no recent or upcoming ${esc(T.name)} games.</div>`; later(() => teamView(key, t), 300000); return; }
+  if (phaseOf(T.lg, r) === "next") r = { state: "pre", event: r.upcoming, upcoming: r.upcoming };
   let banner = "";
-  if (r.state === "post") {
+  if (r.state === "pre" && new Date(r.event.date) - Date.now() > 2 * 3600000 && new Date(r.event.date).toDateString() !== new Date().toDateString()) {
+    banner = `<div class="banner"><span>Next ${esc(T.name)} game: <strong>${esc(r.event.shortName || "")}</strong>, ${esc(fmtWhen(r.event.date))}. This page switches to live when it starts.</span></div>`;
+  } else if (r.state === "post") {
     const up = r.upcoming;
     banner = `<div class="banner"><span>No ${esc(T.name)} game on right now. Showing the <strong>last game</strong>, ${esc(fmtDay(r.event.date))}.</span>${up ? `<span>Next: <strong>${esc(up.shortName || up.name || "")}</strong>, ${esc(fmtWhen(up.date))}</span>` : ""}</div>`;
   } else if (r.state === "pre") {
@@ -769,6 +830,13 @@ async function gameView(lg, id, t, opts) {
   const open = new Set([...main.querySelectorAll("details[open]")].map(d => d.dataset.k));
   main.innerHTML = (opts.team ? "" : `<a class="back" href="#${lg}">‹ ${LEAGUES[lg].label} scoreboard</a>`) + (opts.banner || "") + renderGame(lg, id, s, sbEv);
   if (opts.quiet) main.querySelectorAll("details[data-k]").forEach(d => { d.open = open.has(d.dataset.k); });
+  if (opts.open && !opts.opened) {
+    opts.opened = true;
+    const d = main.querySelector(`details[data-k="${opts.open}"]`);
+    const box = main.querySelector(".recap");
+    if (d) d.open = true;
+    if (box) box.scrollIntoView({ block: "start" });
+  }
   saveView();
   if (state === "in") later(() => (opts.again ? opts.again() : gameView(lg, id, t, { ...opts, quiet: true })), 15000);
   else if (state === "pre") later(() => (opts.again ? opts.again() : gameView(lg, id, t, { ...opts, quiet: true })), 60000);
@@ -990,7 +1058,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261202002842";
+const BUILD = "20261205144217";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
