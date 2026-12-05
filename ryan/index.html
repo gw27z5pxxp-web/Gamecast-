@@ -31,6 +31,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--bg); color: var(--fg); font: 14px/1.45 var(--body); -webkit-font-smoothing: antialiased; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bar); z-index: 30; }
 a { color: inherit; }
@@ -82,7 +83,7 @@ main { max-width: 1040px; margin: 0 auto; padding-block: 18px 40px; padding-left
 h2 { font: 700 15px/1 var(--display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
 
 /* Scoreboard cards */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 12px; }
 .card { display: block; text-decoration: none; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; transition: border-color .15s, transform .15s; }
 .card:hover { border-color: var(--accent); }
 .card.mine { box-shadow: inset 3px 0 0 var(--accent); }
@@ -244,7 +245,9 @@ table.stand td:first-child { min-width: 150px; }
 .rbody p { margin: 0; color: var(--fg); }
 .rbody .rsrc { color: var(--muted); font-size: 12px; }
 .rbtn { display: inline-block; background: var(--accent); color: var(--accent-ink); font-weight: 700; padding: 9px 14px; border-radius: 8px; text-decoration: none; }
-.cwrap { display: grid; min-width: 0; }
+.cwrap { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cwrap > * { min-width: 0; }
+.grid > * { min-width: 0; }
 .cwrap > .card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .cwrap > .card:last-child { border-radius: 10px; }
 .slinks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; background: var(--surface-2); overflow: hidden; }
@@ -1058,7 +1061,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205144217";
+const BUILD = "20261205144548";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
