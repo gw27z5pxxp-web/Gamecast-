@@ -435,14 +435,20 @@ function setActive(key) {
 /* ---------- Router ---------- */
 const viewKey = () => "gc:view:" + location.pathname + location.hash;
 function saveView() { if (main.querySelector(".msg button, .skel")) return; store.set(viewKey(), main.innerHTML); }
+// Opening the app always lands on the teams overview, whatever page was open last.
+let firstRoute = true;
 function route() {
+  if (firstRoute) {
+    firstRoute = false;
+    if (location.hash !== "#home") { history.replaceState(null, "", location.pathname + location.search + "#home"); }
+  }
   clearTimeout(timer);
   const t = ++token;
   const cached = store.get(viewKey());
   if (cached) main.innerHTML = cached;
   const q = !!cached;
   let h = location.hash.slice(1);
-  if (!h) h = store.get("ss:" + PAGE.key + ":last") || "home";
+  if (!h) h = "home";
   const sv = h.match(/^(nfl|nba|nhl|mlb)-standings$/);
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("ss:" + PAGE.key + ":last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)(?:-(recap|preview))?$/);
@@ -1061,7 +1067,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205144548";
+const BUILD = "20261205144902";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
