@@ -275,6 +275,23 @@ table.stand td:first-child { min-width: 150px; }
 .hrow .sc { font: 700 20px/1 var(--display); }
 .hrow.lose .nm, .hrow.lose .sc { color: var(--muted); }
 .src { margin-top: 26px; color: var(--muted); font-size: 12px; text-align: center; }
+.sam-rec { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.sam-rec .big { font: 800 44px/1 var(--display); letter-spacing: .02em; }
+.sam-rec .big .w { color: #1a8f3c; } .sam-rec .big .l { color: var(--live); }
+.sam-rec .lbl { color: var(--muted); }
+.sam-list { display: grid; gap: 8px; }
+.sam-g { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 10px 12px; text-decoration: none; }
+.sam-g.win { border-left-color: #1a8f3c; } .sam-g.loss { border-left-color: var(--live); }
+.sam-g .tms { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+.sam-g .tm { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+.sam-g .tm.pk { background: var(--surface-2); outline: 2px solid var(--accent); }
+.sam-g .tm .logo { width: 20px; height: 20px; }
+.sam-g .at { color: var(--muted); font-size: 12px; }
+.sam-g .res { font: 800 18px/1 var(--display); letter-spacing: .04em; text-align: right; }
+.sam-g.win .res { color: #1a8f3c; } .sam-g.loss .res { color: var(--live); } .sam-g.pend .res { color: var(--muted); font-size: 13px; }
+.sam-g .st { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.sam-g .st .num { color: var(--fg); font-weight: 600; }
+.tab.sam { color: var(--bar-fg); border: 1px solid rgba(255,255,255,.22); }
 </style>
 </head>
 <body>
@@ -466,6 +483,7 @@ function route() {
   if (sv) return standingsView(sv[1], t, q);
   if (h === "myteams") return pickView(t);
   if (h === "home") return Object.keys(TEAMS).length ? homeView(t, q) : pickView(t);
+  if (h === "sam") return samView(t, q);
   if (LEAGUES[h]) return leagueView(h, t, q);
   if (TEAMS[h]) return teamView(h, t, q);
   if (g) return gameView(g[1], g[2], t, { quiet: q, open: g[3] });
@@ -679,6 +697,77 @@ main.addEventListener("click", e => {
   standState.i = Number(b.dataset.i) || 0;
   drawStandings();
 });
+
+/* ---------- Sam's NFL picks ---------- */
+// To update each week: change week and the picks list. One game per line,
+// written AWAY@HOME:PICK with ESPN team abbreviations.
+const SAM_PICKS = {
+  season: 2026, week: 14,
+  picks: `
+    HOU@PIT:PIT
+    DAL@SEA:SEA
+    MIA@DEN:DEN
+    CAR@MIN:MIN
+    BUF@NE:BUF
+    LAC@TB:TB
+    WSH@TEN:WSH
+    PHI@ARI:PHI
+    CIN@CLE:CIN
+    GB@NO:GB
+    SF@NYG:SF
+    KC@LAR:LAR
+    DET@ATL:DET
+    JAX@CHI:CHI
+  `,
+};
+const NFL_ALIAS = { WAS: "WSH", LA: "LAR", JAC: "JAX" };
+const nflAbbr = a => { a = String(a || "").toUpperCase(); return NFL_ALIAS[a] || a; };
+function samPickList() {
+  return SAM_PICKS.picks.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/^([A-Za-z]{2,4})\s*@\s*([A-Za-z]{2,4})\s*:\s*([A-Za-z]{2,4})$/);
+    return m ? { away: nflAbbr(m[1]), home: nflAbbr(m[2]), pick: nflAbbr(m[3]) } : null;
+  }).filter(Boolean);
+}
+async function samView(t, quiet) {
+  refresh = () => samView(t, true);
+  const title = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)}</span></div>`;
+  if (!quiet) main.innerHTML = title + loading(3);
+  let data;
+  try { data = await getJSON(base("nfl") + `/scoreboard?dates=${SAM_PICKS.season}&seasontype=2&week=${SAM_PICKS.week}`); }
+  catch (err) { if (t === token) showError(err, () => samView(t)); return; }
+  if (t !== token) return;
+  const evs = data.events || [];
+  let w = 0, l = 0, tie = 0, live = 0, todo = 0;
+  const kick = p => { const e = evs.find(e => (e.competitions?.[0]?.competitors || []).some(c => nflAbbr(c.team?.abbreviation) === p.home)); return e ? new Date(e.date).getTime() : Infinity; };
+  const rows = samPickList().sort((a, b) => kick(a) - kick(b)).map(p => {
+    const ev = evs.find(e => { const cs = e.competitions?.[0]?.competitors || []; const ab = cs.map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
+    const c = ev?.competitions?.[0] || {};
+    const cs = c.competitors || [];
+    const byAbbr = ab => cs.find(x => nflAbbr(x.team?.abbreviation) === ab);
+    const A = byAbbr(p.away), H = byAbbr(p.home);
+    const state = ev?.status?.type?.state;
+    const pk = byAbbr(p.pick), opp = pk === A ? H : A;
+    const ps = Number(scoreOf(pk)), os = Number(scoreOf(opp));
+    let cls = "pend", res = "Not started", detail = ev ? fmtWhen(ev.date) : "Game not found on ESPN";
+    if (state === "post") {
+      detail = (ev.status?.type?.shortDetail || "Final") + " · " + fmtDay(ev.date);
+      if (ps > os) { cls = "win"; res = "WIN"; w++; } else if (ps < os) { cls = "loss"; res = "LOSS"; l++; } else { res = "TIE"; tie++; }
+    } else if (state === "in") {
+      live++;
+      detail = "Live · " + (ev.status?.type?.shortDetail || "");
+      res = ps > os ? "Winning" : ps < os ? "Losing" : "Tied";
+    } else todo++;
+    const team = (x, ab) => `<span class="tm${ab === p.pick ? " pk" : ""}">${x ? logoImg(x.team) : ""}${esc(ab)}</span>`;
+    const score = state === "in" || state === "post" ? ` · <span class="num">${esc(p.away)} ${esc(scoreOf(A))}, ${esc(p.home)} ${esc(scoreOf(H))}</span>` : "";
+    const href = ev ? `#game-nfl-${esc(ev.id)}` : "#nfl";
+    return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span></a>`;
+  });
+  const extra = [live ? `<span class="livetxt">${live} live</span>` : "", todo ? `${todo} still to play` : "", tie ? `${tie} tie${tie > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+  const rec = `<div class="sam-rec"><span class="big num"><span class="w">${w}</span>–<span class="l">${l}</span></span><span class="lbl">wins – losses this week${extra ? "<br>" + extra : ""}</span></div>`;
+  main.innerHTML = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)} · her pick is outlined</span><span class="spacer"></span>${stamp(live ? 20 : 0)}</div>${rec}<div class="sam-list">${rows.join("")}</div>`;
+  saveView();
+  later(() => samView(t, true), live ? 20000 : 120000);
+}
 
 /* ---------- Pick your teams ---------- */
 // Built-in team list so the picker opens instantly, with no wait on ESPN.
@@ -1152,7 +1241,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261205162103";
+const BUILD = "20261206200237";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
