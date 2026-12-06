@@ -23,6 +23,7 @@ def rep(s, old, new, count=1):
 def build(key, owner):
     s = src
     title = f"{owner}’s Sports Scores"
+    s = rep(s, '      <a class="tab sam" href="#sam">SAM’S PICKS</a>\n', "")  # Sam's picks button is on Dan's page only
     s = rep(s, "<title>Boston Sports Gamecast</title>", f"<title>{title}</title>")
     s = rep(s, '<a class="brand" href="#home"><i></i>Gamecast</a>', f'<a class="brand" href="#home"><i></i>{owner}’s Scores</a>')
     s = re.sub(r'<nav class="chips" aria-label="My teams">.*?</nav>', '<nav class="chips" id="chips" aria-label="My teams"></nav>', s, flags=re.S)
