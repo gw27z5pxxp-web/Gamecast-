@@ -732,11 +732,20 @@ async function samView(t, quiet) {
   refresh = () => samView(t, true);
   const title = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)}</span></div>`;
   if (!quiet) main.innerHTML = title + loading(3);
-  let data;
-  try { data = await getJSON(base("nfl") + `/scoreboard?dates=${SAM_PICKS.season}&seasontype=2&week=${SAM_PICKS.week}`); }
-  catch (err) { if (t === token) showError(err, () => samView(t)); return; }
-  if (t !== token) return;
-  const evs = data.events || [];
+  // Start with this week's scoreboard (the same feed as the NFL tab). Only if some
+  // picked games are missing from it, also ask ESPN for the picks' week by number.
+  const want = samPickList();
+  const evs = [];
+  const has = p => evs.some(e => { const ab = (e.competitions?.[0]?.competitors || []).map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
+  const urls = ["/scoreboard", `/scoreboard?seasontype=2&week=${SAM_PICKS.week}`, `/scoreboard?dates=${SAM_PICKS.season}&seasontype=2&week=${SAM_PICKS.week}`];
+  let lastErr = null, got = 0;
+  for (const u of urls) {
+    if (got && want.every(has)) break;
+    try { const d = await getJSON(base("nfl") + u); got++; (d.events || []).forEach(e => { if (!evs.some(x => x.id === e.id)) evs.push(e); }); }
+    catch (err) { lastErr = err; }
+    if (t !== token) return;
+  }
+  if (!got) { if (t === token) showError(lastErr, () => samView(t)); return; }
   let w = 0, l = 0, tie = 0, live = 0, todo = 0;
   const kick = p => { const e = evs.find(e => (e.competitions?.[0]?.competitors || []).some(c => nflAbbr(c.team?.abbreviation) === p.home)); return e ? new Date(e.date).getTime() : Infinity; };
   const rows = samPickList().sort((a, b) => kick(a) - kick(b)).map(p => {
@@ -1241,7 +1250,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261206200237";
+const BUILD = "20261206200605";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
