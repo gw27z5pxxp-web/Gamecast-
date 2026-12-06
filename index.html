@@ -285,6 +285,8 @@ table.stand td:first-child { min-width: 150px; }
 .sam-g.win .res { color: #1a8f3c; } .sam-g.loss .res { color: var(--live); } .sam-g.pend .res { color: var(--muted); font-size: 13px; }
 .sam-g .st { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .sam-g .st .num { color: var(--fg); font-weight: 600; }
+.sam-g .ball { grid-column: 1 / -1; font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sam-g .ball.rz { color: var(--live); }
 .tab.sam { color: var(--bar-fg); border: 1px solid rgba(255,255,255,.22); }
 </style>
 </head>
@@ -758,7 +760,15 @@ async function samView(t, quiet) {
     const team = (x, ab) => `<span class="tm${ab === p.pick ? " pk" : ""}">${x ? logoImg(x.team) : ""}${esc(ab)}</span>`;
     const score = state === "in" || state === "post" ? ` · <span class="num">${esc(p.away)} ${esc(scoreOf(A))}, ${esc(p.home)} ${esc(scoreOf(H))}</span>` : "";
     const href = ev ? `#game-nfl-${esc(ev.id)}` : "#nfl";
-    return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span></a>`;
+    let ball = "";
+    const sit = c.situation;
+    if (state === "in" && sit) {
+      const pos = cs.find(x => sit.possession && String(x.team?.id) === String(sit.possession));
+      const parts = [pos ? nflAbbr(pos.team?.abbreviation) + " ball" : "", sit.downDistanceText || sit.shortDownDistanceText || "", sit.isRedZone ? "Red zone" : ""].filter(Boolean);
+      if (parts.length) ball = `<span class="ball${sit.isRedZone ? " rz" : ""}">🏈 ${esc(parts.join(" · "))}</span>`;
+      else if (sit.lastPlay?.text) ball = `<span class="ball">${esc(sit.lastPlay.text)}</span>`;
+    }
+    return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span>${ball}</a>`;
   });
   const extra = [live ? `<span class="livetxt">${live} live</span>` : "", todo ? `${todo} still to play` : "", tie ? `${tie} tie${tie > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
   const rec = `<div class="sam-rec"><span class="big num"><span class="w">${w}</span>–<span class="l">${l}</span></span><span class="lbl">wins – losses this week${extra ? "<br>" + extra : ""}</span>${live ? `<span class="proj">Projected if live scores hold: <b class="num">${w + pw}–${l + pl}</b>${pt ? ` · ${pt} tied` : ""}</span>` : ""}</div>`;
@@ -1205,7 +1215,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261206200910";
+const BUILD = "20261206201302";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
