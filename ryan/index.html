@@ -279,6 +279,8 @@ table.stand td:first-child { min-width: 150px; }
 .sam-rec .big { font: 800 44px/1 var(--display); letter-spacing: .02em; }
 .sam-rec .big .w { color: #1a8f3c; } .sam-rec .big .l { color: var(--live); }
 .sam-rec .lbl { color: var(--muted); }
+.sam-rec .proj { flex-basis: 100%; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 15px; }
+.sam-rec .proj b { font: 800 22px/1 var(--display); margin-left: 4px; }
 .sam-list { display: grid; gap: 8px; }
 .sam-g { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 10px 12px; text-decoration: none; }
 .sam-g.win { border-left-color: #1a8f3c; } .sam-g.loss { border-left-color: var(--live); }
@@ -746,7 +748,7 @@ async function samView(t, quiet) {
     if (t !== token) return;
   }
   if (!got) { if (t === token) showError(lastErr, () => samView(t)); return; }
-  let w = 0, l = 0, tie = 0, live = 0, todo = 0;
+  let w = 0, l = 0, tie = 0, live = 0, todo = 0, pw = 0, pl = 0, pt = 0;
   const kick = p => { const e = evs.find(e => (e.competitions?.[0]?.competitors || []).some(c => nflAbbr(c.team?.abbreviation) === p.home)); return e ? new Date(e.date).getTime() : Infinity; };
   const rows = samPickList().sort((a, b) => kick(a) - kick(b)).map(p => {
     const ev = evs.find(e => { const cs = e.competitions?.[0]?.competitors || []; const ab = cs.map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
@@ -765,6 +767,7 @@ async function samView(t, quiet) {
       live++;
       detail = "Live · " + (ev.status?.type?.shortDetail || "");
       res = ps > os ? "Winning" : ps < os ? "Losing" : "Tied";
+      if (ps > os) pw++; else if (ps < os) pl++; else pt++;
     } else todo++;
     const team = (x, ab) => `<span class="tm${ab === p.pick ? " pk" : ""}">${x ? logoImg(x.team) : ""}${esc(ab)}</span>`;
     const score = state === "in" || state === "post" ? ` · <span class="num">${esc(p.away)} ${esc(scoreOf(A))}, ${esc(p.home)} ${esc(scoreOf(H))}</span>` : "";
@@ -772,7 +775,7 @@ async function samView(t, quiet) {
     return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span></a>`;
   });
   const extra = [live ? `<span class="livetxt">${live} live</span>` : "", todo ? `${todo} still to play` : "", tie ? `${tie} tie${tie > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
-  const rec = `<div class="sam-rec"><span class="big num"><span class="w">${w}</span>–<span class="l">${l}</span></span><span class="lbl">wins – losses this week${extra ? "<br>" + extra : ""}</span></div>`;
+  const rec = `<div class="sam-rec"><span class="big num"><span class="w">${w}</span>–<span class="l">${l}</span></span><span class="lbl">wins – losses this week${extra ? "<br>" + extra : ""}</span>${live ? `<span class="proj">Projected if live scores hold: <b class="num">${w + pw}–${l + pl}</b>${pt ? ` · ${pt} tied` : ""}</span>` : ""}</div>`;
   main.innerHTML = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)} · her pick is outlined</span><span class="spacer"></span>${stamp(live ? 20 : 0)}</div>${rec}<div class="sam-list">${rows.join("")}</div>`;
   saveView();
   later(() => samView(t, true), live ? 20000 : 120000);
@@ -1250,7 +1253,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261206200605";
+const BUILD = "20261206200910";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
