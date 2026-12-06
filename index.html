@@ -138,6 +138,11 @@ h2 { font: 700 15px/1 var(--display); letter-spacing: .1em; text-transform: uppe
 .dots { display: inline-flex; gap: 3px; }
 .dots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); display: inline-block; }
 .dots i.on { background: var(--live); border-color: var(--live); }
+.dots.to i.on { background: var(--fg); border-color: var(--fg); }
+.tos { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.tos small { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; margin-right: 2px; }
+.tos .dots { margin-right: 6px; }
+.sam-g .ball.tol { color: var(--fg); }
 .matchup { font-size: 13px; }
 .matchup b { font-weight: 600; }
 
@@ -438,6 +443,12 @@ function periodName(lg, p, short) {
   if (lg === "nhl") return p <= 3 ? (short ? ord(p) : ord(p) + " Period") : (p === 4 ? "OT" : p === 5 ? "SO" : (p - 3) + "OT");
   if (lg === "nfl" || lg === "nba") return p <= 4 ? (short ? ord(p) : ord(p) + " Quarter") : (p === 5 ? "OT" : (p - 4) + "OT");
   return ord(p);
+}
+// NFL timeouts left per team (ESPN situation.awayTimeouts / homeTimeouts), shown as dots.
+function timeoutsHtml(sit, a, h) {
+  if (!sit || sit.awayTimeouts == null || sit.homeTimeouts == null) return "";
+  const dots = n => `<span class="dots to">${[0, 1, 2].map(i => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
+  return `<span class="tos" title="Timeouts left"><small>Timeouts</small>${esc(a?.team?.abbreviation)} ${dots(Number(sit.awayTimeouts))} ${esc(h?.team?.abbreviation)} ${dots(Number(sit.homeTimeouts))}</span>`;
 }
 function loading(n = 6) { return `<div class="grid">${"<div class=skel></div>".repeat(n)}</div>`; }
 function showError(err, retry) {
@@ -767,6 +778,8 @@ async function samView(t, quiet) {
       const parts = [pos ? nflAbbr(pos.team?.abbreviation) + " ball" : "", sit.downDistanceText || sit.shortDownDistanceText || "", sit.isRedZone ? "Red zone" : ""].filter(Boolean);
       if (parts.length) ball = `<span class="ball${sit.isRedZone ? " rz" : ""}">🏈 ${esc(parts.join(" · "))}</span>`;
       else if (sit.lastPlay?.text) ball = `<span class="ball">${esc(sit.lastPlay.text)}</span>`;
+      const to = timeoutsHtml(sit, A, H);
+      if (to) ball += `<span class="ball tol">${to}</span>`;
     }
     return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span>${ball}</a>`;
   });
@@ -1039,6 +1052,8 @@ function renderGame(lg, id, s, sbEv) {
       if (sit.downDistanceText) parts.push(`<span class="dd">${esc(sit.downDistanceText)}</span>`);
       if (sit.isRedZone) parts.push(`<span class="pill rz">Red zone</span>`);
       if (sit.possession && teamsById[sit.possession]) parts.push(`<span>${esc(teamsById[sit.possession].abbreviation)} ball</span>`);
+      const to = timeoutsHtml(sit, a, h);
+      if (to) parts.push(to);
     } else if (lg === "mlb") {
       parts.push(diamond(sit));
       const dots = (n, max) => `<span class="dots">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
@@ -1215,7 +1230,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261206201302";
+const BUILD = "20261206224422";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
