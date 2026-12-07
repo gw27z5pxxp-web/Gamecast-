@@ -309,6 +309,10 @@ table.stand td:first-child { min-width: 150px; }
 .sam-g .ball { grid-column: 1 / -1; font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sam-g .ball.rz { color: var(--live); }
 .tab.sam { color: var(--bar-fg); border: 1px solid rgba(255,255,255,.22); }
+.sam-g .conf { font-weight: 700; }
+.sam-g .conf.high { color: #1a8f3c; } .sam-g .conf.low { color: var(--muted); }
+.sam-wk { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sam-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 16px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -498,11 +502,13 @@ function route() {
   const po = h === "nfl-playoffs";
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("gc:last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)(?:-(recap|preview))?$/);
-  setActive(g ? g[1] : sv ? sv[1] : po ? "nfl" : h);
+  const cp = h.match(/^sam-claude(?:-(\d+))?$/);
+  setActive(g ? g[1] : sv ? sv[1] : po ? "nfl" : cp ? "sam" : h);
   if (sv) return standingsView(sv[1], t, q);
   if (po) return playoffsView(t, q);
   if (h === "home") return homeView(t, q);
   if (h === "sam") return samView(t, q);
+  if (cp) return claudeView(t, q, cp[1] ? Number(cp[1]) : 0);
   if (LEAGUES[h]) return leagueView(h, t, q);
   if (TEAMS[h]) return teamView(h, t, q);
   if (g) return gameView(g[1], g[2], t, { quiet: q, open: g[3] });
@@ -984,16 +990,50 @@ function samPickList() {
     return m ? { away: nflAbbr(m[1]), home: nflAbbr(m[2]), pick: nflAbbr(m[3]) } : null;
   }).filter(Boolean);
 }
-async function samView(t, quiet) {
-  refresh = () => samView(t, true);
-  const title = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)}</span></div>`;
+// Sub-tabs under SAM'S PICKS: Sam's own picks, and the picks Claude emails her each Thursday.
+function picksTabs(on) {
+  return `<nav class="seg" aria-label="Picks"><a href="#sam"${on === "sam" ? ' aria-current="page"' : ""}>Sam’s picks</a><a href="#sam-claude"${on === "claude" ? ' aria-current="page"' : ""}>Claude’s picks</a></nav>`;
+}
+function samView(t, quiet) {
+  return picksView(t, quiet, { tab: "sam", heading: "Sam’s Picks", note: "her pick is outlined", season: SAM_PICKS.season, week: SAM_PICKS.week, list: samPickList(), again: q => samView(t, q) });
+}
+/* ---------- Claude's NFL picks ----------
+   Read from claude-picks.json in this repo. The Thursday picks run adds each new week:
+   { "season": 2026, "weeks": [ { "week": 15, "sent": "2026-12-10",
+       "picks": [ { "away": "KC", "home": "LAR", "pick": "KC", "confidence": "High" } ] } ] }
+   Team codes are ESPN abbreviations. confidence is High, Medium or Low. */
+async function claudeView(t, quiet, wk) {
+  const again = q => claudeView(t, q, wk);
+  refresh = () => again(true);
+  if (!quiet) main.innerHTML = `${picksTabs("claude")}<div class="head"><h1>Claude’s Picks</h1></div>` + loading(3);
+  let data;
+  try {
+    const r = await track(fetch("claude-picks.json?t=" + Date.now(), { cache: "no-store" }));
+    if (!r.ok) throw new Error("Couldn’t load Claude’s picks (" + r.status + ")");
+    data = await r.json();
+  } catch (err) { if (t === token) showError(err, () => claudeView(t, false, wk)); return; }
+  if (t !== token) return;
+  const weeks = (data.weeks || []).filter(x => x && x.week && Array.isArray(x.picks)).sort((a, b) => a.week - b.week);
+  if (!weeks.length) {
+    main.innerHTML = `${picksTabs("claude")}<div class="head"><h1>Claude’s Picks</h1></div><div class="sam-empty">No picks yet. Claude’s picks show up here each Thursday morning when they’re emailed to Sam.</div>`;
+    saveView();
+    return;
+  }
+  const cur = weeks.find(x => x.week === wk) || weeks[weeks.length - 1];
+  const chips = weeks.length > 1 ? `<div class="sam-wk">${weeks.map(x => `<a class="dchip" href="#sam-claude-${x.week}" aria-pressed="${x === cur}" style="text-decoration:none">Wk ${x.week}</a>`).join("")}</div>` : "";
+  const list = cur.picks.map(p => ({ away: nflAbbr(p.away), home: nflAbbr(p.home), pick: nflAbbr(p.pick), conf: String(p.confidence || "") })).filter(p => p.away && p.home && p.pick);
+  return picksView(t, quiet, { tab: "claude", heading: "Claude’s Picks", note: "Claude’s pick is outlined", season: data.season || cur.season || SAM_PICKS.season, week: cur.week, list, chips, again });
+}
+async function picksView(t, quiet, o) {
+  refresh = () => o.again(true);
+  const title = `${picksTabs(o.tab)}<div class="head"><h1>${o.heading}</h1><span class="sub">NFL Week ${esc(o.week)}</span></div>${o.chips || ""}`;
   if (!quiet) main.innerHTML = title + loading(3);
   // Start with this week's scoreboard (the same feed as the NFL tab). Only if some
   // picked games are missing from it, also ask ESPN for the picks' week by number.
-  const want = samPickList();
+  const want = o.list;
   const evs = [];
   const has = p => evs.some(e => { const ab = (e.competitions?.[0]?.competitors || []).map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
-  const urls = ["/scoreboard", `/scoreboard?seasontype=2&week=${SAM_PICKS.week}`, `/scoreboard?dates=${SAM_PICKS.season}&seasontype=2&week=${SAM_PICKS.week}`];
+  const urls = ["/scoreboard", `/scoreboard?seasontype=2&week=${o.week}`, `/scoreboard?dates=${o.season}&seasontype=2&week=${o.week}`];
   let lastErr = null, got = 0;
   for (const u of urls) {
     if (got && want.every(has)) break;
@@ -1001,10 +1041,10 @@ async function samView(t, quiet) {
     catch (err) { lastErr = err; }
     if (t !== token) return;
   }
-  if (!got) { if (t === token) showError(lastErr, () => samView(t)); return; }
+  if (!got) { if (t === token) showError(lastErr, () => o.again(false)); return; }
   let w = 0, l = 0, tie = 0, live = 0, todo = 0, pw = 0, pl = 0, pt = 0;
   const kick = p => { const e = evs.find(e => (e.competitions?.[0]?.competitors || []).some(c => nflAbbr(c.team?.abbreviation) === p.home)); return e ? new Date(e.date).getTime() : Infinity; };
-  const rows = samPickList().sort((a, b) => kick(a) - kick(b)).map(p => {
+  const rows = o.list.slice().sort((a, b) => kick(a) - kick(b)).map(p => {
     const ev = evs.find(e => { const cs = e.competitions?.[0]?.competitors || []; const ab = cs.map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
     const c = ev?.competitions?.[0] || {};
     const cs = c.competitors || [];
@@ -1036,13 +1076,13 @@ async function samView(t, quiet) {
       const to = timeoutsHtml(sit, A, H);
       if (to) ball += `<span class="ball tol">${to}</span>`;
     }
-    return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}</span>${ball}</a>`;
+    return `<a class="sam-g ${cls}" href="${href}"><span class="tms">${team(A, p.away)}<span class="at">@</span>${team(H, p.home)}</span><span class="res">${esc(res)}</span><span class="st">${esc(detail)}${score}${p.conf ? ` · <span class="conf ${esc(p.conf.split(/\W/)[0].toLowerCase())}">${esc(p.conf.replace(/\.\s*avoid\.?$/i, " (avoid)"))} confidence</span>` : ""}</span>${ball}</a>`;
   });
   const extra = [live ? `<span class="livetxt">${live} live</span>` : "", todo ? `${todo} still to play` : "", tie ? `${tie} tie${tie > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
   const rec = `<div class="sam-rec"><span class="big num"><span class="w">${w}</span>–<span class="l">${l}</span></span><span class="lbl">wins – losses this week${extra ? "<br>" + extra : ""}</span>${live ? `<span class="proj">Projected if live scores hold: <b class="num">${w + pw}–${l + pl}</b>${pt ? ` · ${pt} tied` : ""}</span>` : ""}</div>`;
-  main.innerHTML = `<div class="head"><h1>Sam’s Picks</h1><span class="sub">NFL Week ${esc(SAM_PICKS.week)} · her pick is outlined</span><span class="spacer"></span>${stamp(live ? 20 : 0)}</div>${rec}<div class="sam-list">${rows.join("")}</div>`;
+  main.innerHTML = `${picksTabs(o.tab)}<div class="head"><h1>${o.heading}</h1><span class="sub">NFL Week ${esc(o.week)} · ${o.note}</span><span class="spacer"></span>${stamp(live ? 20 : 0)}</div>${o.chips || ""}${rec}<div class="sam-list">${rows.join("")}</div>`;
   saveView();
-  later(() => samView(t, true), live ? 20000 : 120000);
+  later(() => o.again(true), live ? 20000 : 120000);
 }
 
 /* ---------- League scoreboard ---------- */
@@ -1485,7 +1525,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261207110957";
+const BUILD = "20261207143026";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
