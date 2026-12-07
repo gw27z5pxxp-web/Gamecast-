@@ -313,6 +313,21 @@ table.stand td:first-child { min-width: 150px; }
 .sam-g .conf.high { color: #1a8f3c; } .sam-g .conf.low { color: var(--muted); }
 .sam-wk { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .sam-note { background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
+.cmp-rec { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.cmp-rec > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.cmp-rec .who { color: var(--muted); font-size: 13px; font-weight: 600; }
+.cmp-rec .big { font: 800 34px/1.1 var(--display); }
+.cmp-rec .big .w { color: #1a8f3c; } .cmp-rec .big .l { color: var(--live); }
+.cmp-g { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; text-decoration: none; }
+.cmp-g .tms { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+.cmp-g .tms .logo { width: 20px; height: 20px; }
+.cmp-g .cpk { text-align: center; min-width: 58px; }
+.cmp-g .cpk small { display: block; color: var(--muted); font-size: 11px; font-weight: 600; }
+.cmp-g .cpk b { font: 800 17px/1.2 var(--display); }
+.cmp-g .cpk.win b { color: #1a8f3c; } .cmp-g .cpk.loss b { color: var(--live); }
+.cmp-g .st { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.cmp-g .st .agree { color: var(--fg); font-weight: 600; }
+.seg.picks a { padding: 8px 11px; white-space: nowrap; }
 .sam-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 16px; color: var(--muted); }
 </style>
 </head>
@@ -504,12 +519,13 @@ function route() {
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("gc:last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)(?:-(recap|preview))?$/);
   const cp = h.match(/^sam-claude(?:-(\d+))?$/);
-  setActive(g ? g[1] : sv ? sv[1] : po ? "nfl" : cp ? "sam" : h);
+  setActive(g ? g[1] : sv ? sv[1] : po ? "nfl" : cp || h === "sam-compare" ? "sam" : h);
   if (sv) return standingsView(sv[1], t, q);
   if (po) return playoffsView(t, q);
   if (h === "home") return homeView(t, q);
   if (h === "sam") return samView(t, q);
   if (cp) return claudeView(t, q, cp[1] ? Number(cp[1]) : 0);
+  if (h === "sam-compare") return compareView(t, q);
   if (LEAGUES[h]) return leagueView(h, t, q);
   if (TEAMS[h]) return teamView(h, t, q);
   if (g) return gameView(g[1], g[2], t, { quiet: q, open: g[3] });
@@ -993,7 +1009,7 @@ function samPickList() {
 }
 // Sub-tabs under SAM'S PICKS: Sam's own picks, and the picks Claude emails her each Thursday.
 function picksTabs(on) {
-  return `<nav class="seg" aria-label="Picks"><a href="#sam"${on === "sam" ? ' aria-current="page"' : ""}>Sam’s picks</a><a href="#sam-claude"${on === "claude" ? ' aria-current="page"' : ""}>Claude’s picks</a></nav>`;
+  return `<nav class="seg picks" aria-label="Picks"><a href="#sam"${on === "sam" ? ' aria-current="page"' : ""}>Sam’s picks</a><a href="#sam-claude"${on === "claude" ? ' aria-current="page"' : ""}>Claude’s picks</a><a href="#sam-compare"${on === "compare" ? ' aria-current="page"' : ""}>Compare</a></nav>`;
 }
 function samView(t, quiet) {
   return picksView(t, quiet, { tab: "sam", heading: "Sam’s Picks", note: "her pick is outlined", season: SAM_PICKS.season, week: SAM_PICKS.week, list: samPickList(), again: q => samView(t, q) });
@@ -1024,6 +1040,64 @@ async function claudeView(t, quiet, wk) {
   const chips = weeks.length > 1 ? `<div class="sam-wk">${weeks.map(x => `<a class="dchip" href="#sam-claude-${x.week}" aria-pressed="${x === cur}" style="text-decoration:none">Wk ${x.week}</a>`).join("")}</div>` : "";
   const list = cur.picks.map(p => ({ away: nflAbbr(p.away), home: nflAbbr(p.home), pick: nflAbbr(p.pick), conf: String(p.confidence || "") })).filter(p => p.away && p.home && p.pick);
   return picksView(t, quiet, { tab: "claude", heading: "Claude’s Picks", note: "Claude’s pick is outlined", season: data.season || cur.season || SAM_PICKS.season, week: cur.week, list, chips: chips + (cur.note ? `<div class="sam-note">${esc(cur.note)}</div>` : ""), again });
+}
+/* ---------- Sam vs Claude, game by game ---------- */
+async function compareView(t, quiet) {
+  refresh = () => compareView(t, true);
+  const wk = SAM_PICKS.week, season = SAM_PICKS.season;
+  const head = `${picksTabs("compare")}<div class="head"><h1>Sam vs Claude</h1><span class="sub">NFL Week ${esc(wk)}</span>`;
+  if (!quiet) main.innerHTML = head + "</div>" + loading(3);
+  let cl = [];
+  try {
+    const r = await track(fetch("claude-picks.json?t=" + Date.now(), { cache: "no-store" }));
+    if (r.ok) { const d = await r.json(); const w = (d.weeks || []).find(x => x && x.week === wk); if (w && Array.isArray(w.picks)) cl = w.picks.map(p => ({ away: nflAbbr(p.away), home: nflAbbr(p.home), pick: nflAbbr(p.pick), conf: String(p.confidence || "") })); }
+  } catch (e) {}
+  if (t !== token) return;
+  const key = p => p.away + "@" + p.home;
+  const games = new Map();
+  samPickList().forEach(p => games.set(key(p), { away: p.away, home: p.home, sam: p.pick }));
+  cl.forEach(p => { const g = games.get(key(p)) || { away: p.away, home: p.home }; g.cl = p.pick; g.conf = p.conf; games.set(key(p), g); });
+  const list = [...games.values()];
+  const evs = [];
+  const has = p => evs.some(e => { const ab = (e.competitions?.[0]?.competitors || []).map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(p.away) && ab.includes(p.home); });
+  const urls = ["/scoreboard", `/scoreboard?seasontype=2&week=${wk}`, `/scoreboard?dates=${season}&seasontype=2&week=${wk}`];
+  let lastErr = null, got = 0;
+  for (const u of urls) {
+    if (got && list.every(has)) break;
+    try { const d = await getJSON(base("nfl") + u); got++; (d.events || []).forEach(e => { if (!evs.some(x => x.id === e.id)) evs.push(e); }); }
+    catch (err) { lastErr = err; }
+    if (t !== token) return;
+  }
+  if (!got) { if (t === token) showError(lastErr, () => compareView(t)); return; }
+  const tot = { sam: [0, 0], cl: [0, 0] };
+  let live = 0, agree = 0, both = 0;
+  const findEv = g => evs.find(e => { const ab = (e.competitions?.[0]?.competitors || []).map(c => nflAbbr(c.team?.abbreviation)); return ab.includes(g.away) && ab.includes(g.home); });
+  const kick = g => { const e = findEv(g); return e ? new Date(e.date).getTime() : Infinity; };
+  const rows = list.sort((a, b) => kick(a) - kick(b)).map(g => {
+    const ev = findEv(g);
+    const cs = ev?.competitions?.[0]?.competitors || [];
+    const by = ab => cs.find(x => nflAbbr(x.team?.abbreviation) === ab);
+    const A = by(g.away), H = by(g.home);
+    const state = ev?.status?.type?.state;
+    const winner = state === "post" ? (Number(scoreOf(A)) > Number(scoreOf(H)) ? g.away : Number(scoreOf(H)) > Number(scoreOf(A)) ? g.home : "TIE") : "";
+    if (state === "in") live++;
+    const cell = (who, pick, label) => {
+      if (!pick) return `<span class="cpk"><small>${label}</small><b>—</b></span>`;
+      let cls = "";
+      if (winner && winner !== "TIE") { cls = pick === winner ? "win" : "loss"; tot[who][pick === winner ? 0 : 1]++; }
+      return `<span class="cpk ${cls}"><small>${label}</small><b>${esc(pick)}</b></span>`;
+    };
+    if (g.sam && g.cl) { both++; if (g.sam === g.cl) agree++; }
+    let detail = !ev ? "Game not found on ESPN" : state === "post" ? `${ev.status?.type?.shortDetail || "Final"} · ${fmtDay(ev.date)} · <span class="num">${esc(g.away)} ${esc(scoreOf(A))}, ${esc(g.home)} ${esc(scoreOf(H))}</span>` : state === "in" ? `Live · ${esc(ev.status?.type?.shortDetail || "")} · <span class="num">${esc(g.away)} ${esc(scoreOf(A))}, ${esc(g.home)} ${esc(scoreOf(H))}</span>` : esc(fmtWhen(ev.date));
+    if (g.sam && g.cl) detail += g.sam === g.cl ? ` · <span class="agree">Same pick</span>` : ` · <span class="agree">Different picks</span>`;
+    const href = ev ? `#game-nfl-${esc(ev.id)}` : "#nfl";
+    return `<a class="cmp-g" href="${href}"><span class="tms">${A ? logoImg(A.team) : ""}${esc(g.away)}<span class="at">@</span>${H ? logoImg(H.team) : ""}${esc(g.home)}</span>${cell("sam", g.sam, "Sam")}${cell("cl", g.cl, "Claude")}<span class="st">${detail}</span></a>`;
+  });
+  const rec = (who, name) => `<div><div class="who">${name}</div><div class="big num"><span class="w">${tot[who][0]}</span>–<span class="l">${tot[who][1]}</span></div></div>`;
+  const note = !cl.length ? `<div class="sam-note">Claude has no picks for Week ${esc(wk)} yet, so only Sam’s picks show here.</div>` : both ? `<div class="sam-note">They picked the same team in ${agree} of ${both} games.</div>` : "";
+  main.innerHTML = `${head}<span class="spacer"></span>${stamp(live ? 20 : 0)}</div><div class="cmp-rec">${rec("sam", "Sam")}${rec("cl", "Claude")}</div>${note}<div class="sam-list">${rows.join("")}</div>`;
+  saveView();
+  later(() => compareView(t, true), live ? 20000 : 120000);
 }
 async function picksView(t, quiet, o) {
   refresh = () => o.again(true);
@@ -1526,7 +1600,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261207151514";
+const BUILD = "20261207152113";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
