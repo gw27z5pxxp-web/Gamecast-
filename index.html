@@ -312,6 +312,7 @@ table.stand td:first-child { min-width: 150px; }
 .sam-g .conf { font-weight: 700; }
 .sam-g .conf.high { color: #1a8f3c; } .sam-g .conf.low { color: var(--muted); }
 .sam-wk { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sam-note { background: var(--surface-2); border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 14px; }
 .sam-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 16px; color: var(--muted); }
 </style>
 </head>
@@ -964,7 +965,7 @@ main.addEventListener("click", e => {
 // To update each week: change week and the picks list. One game per line,
 // written AWAY@HOME:PICK with ESPN team abbreviations.
 const SAM_PICKS = {
-  season: 2026, week: 14,
+  season: 2026, week: 13,
   picks: `
     HOU@PIT:PIT
     DAL@SEA:SEA
@@ -1022,7 +1023,7 @@ async function claudeView(t, quiet, wk) {
   const cur = weeks.find(x => x.week === wk) || weeks[weeks.length - 1];
   const chips = weeks.length > 1 ? `<div class="sam-wk">${weeks.map(x => `<a class="dchip" href="#sam-claude-${x.week}" aria-pressed="${x === cur}" style="text-decoration:none">Wk ${x.week}</a>`).join("")}</div>` : "";
   const list = cur.picks.map(p => ({ away: nflAbbr(p.away), home: nflAbbr(p.home), pick: nflAbbr(p.pick), conf: String(p.confidence || "") })).filter(p => p.away && p.home && p.pick);
-  return picksView(t, quiet, { tab: "claude", heading: "Claude’s Picks", note: "Claude’s pick is outlined", season: data.season || cur.season || SAM_PICKS.season, week: cur.week, list, chips, again });
+  return picksView(t, quiet, { tab: "claude", heading: "Claude’s Picks", note: "Claude’s pick is outlined", season: data.season || cur.season || SAM_PICKS.season, week: cur.week, list, chips: chips + (cur.note ? `<div class="sam-note">${esc(cur.note)}</div>` : ""), again });
 }
 async function picksView(t, quiet, o) {
   refresh = () => o.again(true);
@@ -1525,7 +1526,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261207143026";
+const BUILD = "20261207151514";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {

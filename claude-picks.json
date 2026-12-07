@@ -1,4 +1,26 @@
 {
   "season": 2026,
-  "weeks": []
+  "weeks": [
+    {
+      "week": 13,
+      "sent": "2026-12-07",
+      "note": "Sample week: these picks were made afterward, using only the pre-game lines and ESPN FPI (not the results). Real picks start with Week 14.",
+      "picks": [
+        { "away": "MIA", "home": "DEN", "pick": "DEN", "confidence": "High" },
+        { "away": "BUF", "home": "NE", "pick": "BUF", "confidence": "High" },
+        { "away": "CIN", "home": "CLE", "pick": "CIN", "confidence": "High" },
+        { "away": "LAC", "home": "TB", "pick": "TB", "confidence": "High" },
+        { "away": "SF", "home": "NYG", "pick": "SF", "confidence": "High" },
+        { "away": "DET", "home": "ATL", "pick": "DET", "confidence": "Medium" },
+        { "away": "GB", "home": "NO", "pick": "GB", "confidence": "Medium" },
+        { "away": "CAR", "home": "MIN", "pick": "MIN", "confidence": "Medium" },
+        { "away": "DAL", "home": "SEA", "pick": "SEA", "confidence": "Medium" },
+        { "away": "PHI", "home": "ARI", "pick": "PHI", "confidence": "Medium" },
+        { "away": "WSH", "home": "TEN", "pick": "WSH", "confidence": "Medium" },
+        { "away": "KC", "home": "LAR", "pick": "KC", "confidence": "Low (toss-up)" },
+        { "away": "JAX", "home": "CHI", "pick": "CHI", "confidence": "Low. Avoid" },
+        { "away": "HOU", "home": "PIT", "pick": "HOU", "confidence": "Low. Avoid" }
+      ]
+    }
+  ]
 }
