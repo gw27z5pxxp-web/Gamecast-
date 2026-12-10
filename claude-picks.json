@@ -6,20 +6,186 @@
       "sent": "2026-12-07",
       "note": "Sample week: these picks were made afterward, using only the pre-game lines and ESPN FPI (not the results). Real picks start with Week 14.",
       "picks": [
-        { "away": "MIA", "home": "DEN", "pick": "DEN", "confidence": "High" },
-        { "away": "BUF", "home": "NE", "pick": "BUF", "confidence": "High" },
-        { "away": "CIN", "home": "CLE", "pick": "CIN", "confidence": "High" },
-        { "away": "LAC", "home": "TB", "pick": "TB", "confidence": "High" },
-        { "away": "SF", "home": "NYG", "pick": "SF", "confidence": "High" },
-        { "away": "DET", "home": "ATL", "pick": "DET", "confidence": "Medium" },
-        { "away": "GB", "home": "NO", "pick": "GB", "confidence": "Medium" },
-        { "away": "CAR", "home": "MIN", "pick": "MIN", "confidence": "Medium" },
-        { "away": "DAL", "home": "SEA", "pick": "SEA", "confidence": "Medium" },
-        { "away": "PHI", "home": "ARI", "pick": "PHI", "confidence": "Medium" },
-        { "away": "WSH", "home": "TEN", "pick": "WSH", "confidence": "Medium" },
-        { "away": "KC", "home": "LAR", "pick": "KC", "confidence": "Low (toss-up)" },
-        { "away": "JAX", "home": "CHI", "pick": "CHI", "confidence": "Low. Avoid" },
-        { "away": "HOU", "home": "PIT", "pick": "HOU", "confidence": "Low. Avoid" }
+        {
+          "away": "MIA",
+          "home": "DEN",
+          "pick": "DEN",
+          "confidence": "High"
+        },
+        {
+          "away": "BUF",
+          "home": "NE",
+          "pick": "BUF",
+          "confidence": "High"
+        },
+        {
+          "away": "CIN",
+          "home": "CLE",
+          "pick": "CIN",
+          "confidence": "High"
+        },
+        {
+          "away": "LAC",
+          "home": "TB",
+          "pick": "TB",
+          "confidence": "High"
+        },
+        {
+          "away": "SF",
+          "home": "NYG",
+          "pick": "SF",
+          "confidence": "High"
+        },
+        {
+          "away": "DET",
+          "home": "ATL",
+          "pick": "DET",
+          "confidence": "Medium"
+        },
+        {
+          "away": "GB",
+          "home": "NO",
+          "pick": "GB",
+          "confidence": "Medium"
+        },
+        {
+          "away": "CAR",
+          "home": "MIN",
+          "pick": "MIN",
+          "confidence": "Medium"
+        },
+        {
+          "away": "DAL",
+          "home": "SEA",
+          "pick": "SEA",
+          "confidence": "Medium"
+        },
+        {
+          "away": "PHI",
+          "home": "ARI",
+          "pick": "PHI",
+          "confidence": "Medium"
+        },
+        {
+          "away": "WSH",
+          "home": "TEN",
+          "pick": "WSH",
+          "confidence": "Medium"
+        },
+        {
+          "away": "KC",
+          "home": "LAR",
+          "pick": "KC",
+          "confidence": "Low (toss-up)"
+        },
+        {
+          "away": "JAX",
+          "home": "CHI",
+          "pick": "CHI",
+          "confidence": "Low. Avoid"
+        },
+        {
+          "away": "HOU",
+          "home": "PIT",
+          "pick": "HOU",
+          "confidence": "Low. Avoid"
+        }
+      ]
+    },
+    {
+      "week": 14,
+      "sent": "2026-12-10",
+      "picks": [
+        {
+          "away": "CHI",
+          "home": "MIA",
+          "pick": "CHI",
+          "confidence": "High"
+        },
+        {
+          "away": "TEN",
+          "home": "DET",
+          "pick": "DET",
+          "confidence": "High"
+        },
+        {
+          "away": "NYG",
+          "home": "SEA",
+          "pick": "SEA",
+          "confidence": "High"
+        },
+        {
+          "away": "NO",
+          "home": "CAR",
+          "pick": "CAR",
+          "confidence": "Medium"
+        },
+        {
+          "away": "PIT",
+          "home": "JAX",
+          "pick": "JAX",
+          "confidence": "Medium"
+        },
+        {
+          "away": "LAR",
+          "home": "SF",
+          "pick": "SF",
+          "confidence": "Medium"
+        },
+        {
+          "away": "MIN",
+          "home": "NE",
+          "pick": "MIN",
+          "confidence": "Medium"
+        },
+        {
+          "away": "ATL",
+          "home": "CLE",
+          "pick": "CLE",
+          "confidence": "Medium"
+        },
+        {
+          "away": "DEN",
+          "home": "NYJ",
+          "pick": "DEN",
+          "confidence": "Medium"
+        },
+        {
+          "away": "HOU",
+          "home": "WSH",
+          "pick": "HOU",
+          "confidence": "Low"
+        },
+        {
+          "away": "KC",
+          "home": "CIN",
+          "pick": "KC",
+          "confidence": "Low"
+        },
+        {
+          "away": "BUF",
+          "home": "GB",
+          "pick": "BUF",
+          "confidence": "Low"
+        },
+        {
+          "away": "IND",
+          "home": "PHI",
+          "pick": "PHI",
+          "confidence": "Low. Avoid"
+        },
+        {
+          "away": "TB",
+          "home": "BAL",
+          "pick": "BAL",
+          "confidence": "Low. Avoid"
+        },
+        {
+          "away": "LAC",
+          "home": "LV",
+          "pick": "LV",
+          "confidence": "Low. Avoid"
+        }
       ]
     }
   ]
