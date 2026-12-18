@@ -982,22 +982,24 @@ main.addEventListener("click", e => {
 // To update each week: change week and the picks list. One game per line,
 // written AWAY@HOME:PICK with ESPN team abbreviations.
 const SAM_PICKS = {
-  season: 2026, week: 13,
+  season: 2026, week: 15,
   picks: `
-    HOU@PIT:PIT
-    DAL@SEA:SEA
-    MIA@DEN:DEN
-    CAR@MIN:MIN
-    BUF@NE:BUF
-    LAC@TB:TB
-    WSH@TEN:WSH
-    PHI@ARI:PHI
-    CIN@CLE:CIN
-    GB@NO:GB
-    SF@NYG:SF
-    KC@LAR:LAR
-    DET@ATL:DET
-    JAX@CHI:CHI
+    SF@LAC:SF
+    SEA@PHI:SEA
+    CHI@BUF:BUF
+    CIN@CAR:CIN
+    MIA@GB:GB
+    JAX@HOU:JAX
+    CLE@NYG:CLE
+    BAL@PIT:PIT
+    NO@TB:TB
+    IND@TEN:TEN
+    ATL@WSH:WSH
+    NYJ@ARI:ARI
+    DEN@LV:DEN
+    DAL@LAR:LAR
+    DET@MIN:DET
+    NE@KC:KC
   `,
 };
 const NFL_ALIAS = { WAS: "WSH", LA: "LAR", JAC: "JAX" };
@@ -1612,7 +1614,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261207153317";
+const BUILD = "20261218022015";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
