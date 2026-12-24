@@ -289,6 +289,108 @@
           "confidence": "Low. Avoid"
         }
       ]
+    },
+    {
+      "week": 16,
+      "sent": "2026-12-24",
+      "picks": [
+        {
+          "away": "HOU",
+          "home": "PHI",
+          "pick": "HOU",
+          "confidence": "High"
+        },
+        {
+          "away": "WSH",
+          "home": "MIN",
+          "pick": "MIN",
+          "confidence": "High"
+        },
+        {
+          "away": "ARI",
+          "home": "NO",
+          "pick": "NO",
+          "confidence": "High"
+        },
+        {
+          "away": "NYG",
+          "home": "DET",
+          "pick": "DET",
+          "confidence": "High"
+        },
+        {
+          "away": "CIN",
+          "home": "IND",
+          "pick": "CIN",
+          "confidence": "Medium"
+        },
+        {
+          "away": "TB",
+          "home": "ATL",
+          "pick": "TB",
+          "confidence": "Medium"
+        },
+        {
+          "away": "CAR",
+          "home": "PIT",
+          "pick": "CAR",
+          "confidence": "Medium"
+        },
+        {
+          "away": "LAC",
+          "home": "MIA",
+          "pick": "LAC",
+          "confidence": "Medium"
+        },
+        {
+          "away": "GB",
+          "home": "CHI",
+          "pick": "CHI",
+          "confidence": "Medium"
+        },
+        {
+          "away": "SF",
+          "home": "KC",
+          "pick": "SF",
+          "confidence": "Medium"
+        },
+        {
+          "away": "BUF",
+          "home": "DEN",
+          "pick": "BUF",
+          "confidence": "Medium"
+        },
+        {
+          "away": "LAR",
+          "home": "SEA",
+          "pick": "SEA",
+          "confidence": "Medium"
+        },
+        {
+          "away": "CLE",
+          "home": "BAL",
+          "pick": "BAL",
+          "confidence": "Low"
+        },
+        {
+          "away": "JAX",
+          "home": "DAL",
+          "pick": "JAX",
+          "confidence": "Low. Avoid"
+        },
+        {
+          "away": "TEN",
+          "home": "LV",
+          "pick": "LV",
+          "confidence": "Low. Avoid"
+        },
+        {
+          "away": "NE",
+          "home": "NYJ",
+          "pick": "NYJ",
+          "confidence": "Low. Avoid"
+        }
+      ]
     }
   ]
 }
