@@ -243,6 +243,7 @@ table.stand td:first-child { min-width: 150px; }
 .stand.po tr.grp th { text-align: left; padding-top: 14px; color: var(--fg); }
 .stand.po tbody:first-of-type tr.grp th { padding-top: 6px; }
 .stand.po td.pct, .stand.po th:nth-child(3) { text-align: right; font-weight: 700; padding-left: 10px; }
+.stand .tm small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
 .stand .mv { font: 700 11px/1 var(--body); margin-left: 4px; }
 .stand .mv.up { color: #16a34a; } .stand .mv.dn { color: var(--live); }
 .divs .gap { flex-basis: 100%; height: 0; }
@@ -529,13 +530,13 @@ function route() {
   let h = location.hash.slice(1);
   if (!h) h = "home";
   const sv = h.match(/^(nfl|nba|nhl|mlb)-standings$/);
-  const po = h === "nfl-playoffs";
+  const po = h.match(/^(nfl|nba|nhl)-playoffs$/);
   if (LEAGUES[h] || TEAMS[h] || h === "home") store.set("ss:" + PAGE.key + ":last", h);
   const g = h.match(/^game-(nfl|nba|nhl|mlb)-(\d+)(?:-(recap|preview))?$/);
   const cp = h.match(/^sam-claude(?:-(\d+))?$/);
-  setActive(g ? g[1] : sv ? sv[1] : po ? "nfl" : cp || h === "sam-compare" ? "sam" : h);
+  setActive(g ? g[1] : sv ? sv[1] : po ? po[1] : cp || h === "sam-compare" ? "sam" : h);
   if (sv) return standingsView(sv[1], t, q);
-  if (po) return playoffsView(t, q);
+  if (po) return po[1] === "nfl" ? playoffsView(t, q) : picView(po[1], t, q);
   if (h === "myteams") return pickView(t);
   if (h === "home") return Object.keys(TEAMS).length ? homeView(t, q) : pickView(t);
   if (h === "sam") return samView(t, q);
@@ -686,7 +687,7 @@ async function homeView(t, quiet) {
 
 /* ---------- Games / Standings switch ---------- */
 function segNav(lg, on) {
-  return `<nav class="seg" aria-label="${LEAGUES[lg].label} views"><a href="#${lg}"${on === "games" ? ' aria-current="page"' : ""}>Games</a><a href="#${lg}-standings"${on === "standings" ? ' aria-current="page"' : ""}>Standings</a>${lg === "nfl" ? `<a href="#nfl-playoffs"${on === "playoffs" ? ' aria-current="page"' : ""}>Playoffs</a>` : ""}</nav>`;
+  return `<nav class="seg" aria-label="${LEAGUES[lg].label} views"><a href="#${lg}"${on === "games" ? ' aria-current="page"' : ""}>Games</a><a href="#${lg}-standings"${on === "standings" ? ' aria-current="page"' : ""}>Standings</a>${lg !== "mlb" ? `<a href="#${lg}-playoffs"${on === "playoffs" ? ' aria-current="page"' : ""}>Playoffs</a>` : ""}</nav>`;
 }
 
 /* ---------- Standings ---------- */
@@ -863,7 +864,7 @@ function poMyConf(st) {
   if (f) { const id = Object.keys(st.teams).find(k => k === String(f.id) || st.teams[k].abbr === String(f.abbr || "").toUpperCase()); if (id) return st.teams[id].conf; }
   return "AFC";
 }
-const poIsFav = tm => Object.values(TEAMS).some(f => f.lg === "nfl" && ((f.id && String(f.id) === String(tm.id)) || String(f.abbr || "").toUpperCase() === tm.abbr));
+const poIsFav = (tm, lg = "nfl") => Object.values(TEAMS).some(f => f.lg === lg && ((f.id && String(f.id) === String(tm.id)) || String(f.abbr || "").toUpperCase() === tm.abbr));
 const poLogo = tm => tm.logo ? `<img class="logo sm" src="${esc(tm.logo)}" alt="" loading="lazy">` : `<span class="logo sm ph"></span>`;
 // Chance to make the playoffs, from ESPN's Football Power Index (FPI) projections.
 // The FPI feed lists its projection numbers without labels, so the playoff column is
@@ -1019,6 +1020,123 @@ main.addEventListener("click", e => {
   }
   if (/pick|reset|fill/.test(act)) store.set(poKey(st.season), JSON.stringify(st.picks));
   drawPlayoffs();
+});
+
+/* ---------- NBA and NHL playoff pictures ---------- */
+// NBA: ESPN's conference seeds, with playoff chances from its Basketball Power Index.
+// NHL: ESPN has no playoff chances, so the rest of the season is simulated here.
+let picState = null;
+const PIC_CONFS = ["East", "West"];
+const picConfOf = s => /east/i.test(s || "") ? "East" : /west/i.test(s || "") ? "West" : "";
+const PIC_CLINCHED = /^[xyzp*]$/;
+function bpiOdds(d) {
+  const i = ((d?.categories || []).find(c => c.name === "projections")?.names || []).indexOf("probmakeplayoffs");
+  if (i < 0) return null;
+  const out = {};
+  (d.teams || []).forEach(x => {
+    const v = (x.categories || []).find(c => c.name === "projections")?.values?.[i];
+    if (x.team?.id && v != null && isFinite(v)) out[String(x.team.id)] = Number(v);
+  });
+  return Object.keys(out).length ? out : null;
+}
+// NHL standings order: points, fewer games played, regulation wins, regulation + overtime wins, wins, goal difference, goals.
+const nhlCmp = (a, b) => b.pts - a.pts || a.gp - b.gp || b.rw - a.rw || b.row - a.row || b.w - a.w || b.gd - a.gd || b.gf - a.gf;
+// Top three in each division get in, plus the next two in the conference.
+function nhlField(list) {
+  const divs = {};
+  list.slice().sort(nhlCmp).forEach(x => { (divs[x.div] = divs[x.div] || []).push(x); });
+  const top = Object.entries(divs).map(([name, l]) => ({ name, teams: l.slice(0, 3) })).sort((a, b) => nhlCmp(a.teams[0], b.teams[0]));
+  const rest = Object.values(divs).flatMap(l => l.slice(3)).sort(nhlCmp);
+  return { top, wild: rest.slice(0, 2), rest: rest.slice(2) };
+}
+const NHL_GAMES = 84, NHL_SIMS = 4000;
+// Plays out the games left many times. Team strength is goal difference per game,
+// pulled toward average because part of any record is luck, and varied from run to
+// run by how unsure that estimate still is.
+function nhlOdds(list) {
+  if (list.length < 30 || list.some(x => !x.div || !x.conf)) return null;
+  let seed = 20261;  // fixed, so the numbers only change when the standings do
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  const n = list.length, TALENT = 0.45, LUCK_GAMES = 30;
+  const mean = list.map(x => x.gp ? x.gd / (x.gp + LUCK_GAMES) : 0);
+  const sd = list.map(x => TALENT * Math.sqrt(LUCK_GAMES / (x.gp + LUCK_GAMES)));
+  const slots = [];
+  list.forEach((x, i) => { for (let k = x.gp; k < NHL_GAMES; k++) slots.push(i); });
+  const confs = PIC_CONFS.map(c => list.map((x, i) => i).filter(i => list[i].conf === c));
+  const made = new Array(n).fill(0);
+  for (let s = 0; s < NHL_SIMS; s++) {
+    const str = mean.map((m, i) => m + sd[i] * gauss());
+    const sim = list.map((x, i) => ({ i, div: x.div, pts: x.pts, gp: 0, rw: x.rw, row: x.row, w: x.w, gd: x.gd, gf: x.gf }));
+    for (let k = slots.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); const v = slots[k]; slots[k] = slots[j]; slots[j] = v; }
+    for (let k = 0; k + 1 < slots.length; k += 2) {
+      const a = slots[k], b = slots[k + 1];
+      if (a === b) { sim[a].pts += 1; continue; }
+      const aWins = rnd() < 1 / (1 + Math.exp(-0.7 * (str[a] - str[b])));
+      const W = sim[aWins ? a : b], L = sim[aWins ? b : a];
+      W.pts += 2; W.w++;
+      if (rnd() < 0.22) { L.pts++; if (rnd() < 0.65) W.row++; } else { W.rw++; W.row++; }
+    }
+    confs.forEach(ids => { const f = nhlField(ids.map(i => sim[i])); f.top.forEach(d => d.teams.forEach(x => made[x.i]++)); f.wild.forEach(x => made[x.i]++); });
+  }
+  const out = {};
+  list.forEach((x, i) => { const v = made[i] / NHL_SIMS * 100; out[x.id] = slots.length ? Math.min(99.9, Math.max(0.1, v)) : v; });  // nothing is certain until the games are played
+  return out;
+}
+function drawPic() {
+  const { lg, conf, list, odds } = picState;
+  const nhl = lg === "nhl", nc = odds ? 3 : 2;
+  const mine = list.filter(x => x.conf === conf);
+  const row = (x, seed) => `<tr${poIsFav(x, lg) ? ' class="fav"' : ""}><td><span class="tm"><span class="rk">${esc(seed)}</span>${poLogo(x)}<span>${esc(x.name)}${x.mark ? ` <b class="cl">${esc(x.mark)}</b>` : ""}${nhl ? `<small>${esc(x.rec)}</small>` : ""}</span></span></td><td>${nhl ? x.pts : esc(x.rec)}</td>${odds ? `<td class="pct">${esc(poPctTxt(odds[x.id], x.mark === "p" ? "x" : x.mark))}</td>` : ""}</tr>`;
+  const inHunt = l => poTable("In the hunt", l.filter(x => x.mark !== "e").map(x => row(x, "")), nc) + poTable("Eliminated", l.filter(x => x.mark === "e").map(x => row(x, "")), nc);
+  let groups, rules;
+  if (nhl) {
+    const f = nhlField(mine);
+    groups = f.top.map(d => poTable(d.name, d.teams.map((x, i) => row(x, i + 1)), nc)).join("") + poTable("Wild cards", f.wild.map((x, i) => row(x, "W" + (i + 1))), nc) + inHunt(f.rest);
+    rules = (odds ? "Playoff % is this page's own estimate: it plays out the rest of the season " + NHL_SIMS.toLocaleString("en-US") + " times using each team's points and goal difference. It doesn't know about injuries or who each team has left to play. " : "")
+      + "The top three in each division and two wild cards per conference make the playoffs.";
+  } else {
+    const l = mine.slice().sort((a, b) => (a.seed || 99) - (b.seed || 99));
+    groups = poTable("In the playoffs", l.slice(0, 6).map((x, i) => row(x, i + 1)), nc) + poTable("Play-in", l.slice(6, 10).map((x, i) => row(x, i + 7)), nc) + inHunt(l.slice(10));
+    rules = (odds ? "Playoff % is each team's chance to make the playoffs, including through the play-in, from ESPN's Basketball Power Index. " : "")
+      + "Seeds 1–6 are in. Seeds 7–10 meet in the play-in for the last two spots.";
+  }
+  const marks = mine.some(x => x.mark) ? ` ${mine.some(x => PIC_CLINCHED.test(x.mark)) ? "x, y, z, p or * = clinched a playoff spot or better. " : ""}${mine.some(x => x.mark === "e") ? "e = eliminated." : ""}` : "";
+  const chips = PIC_CONFS.map(c => `<button type="button" class="dchip" aria-pressed="${c === conf}" data-act="pic-conf" data-c="${c}">${c}</button>`).join("");
+  main.innerHTML = segNav(lg, "playoffs") + `<div class="head"><h1>${LEAGUES[lg].label} Playoffs</h1><span class="spacer"></span>${stamp(0)}</div><div class="divs" role="group" aria-label="Conference">${chips}</div>`
+    + `<div class="panel"><h2>${conf} playoff picture</h2><div class="scroll"><table class="stand po"><thead><tr><th>Seed · Team</th><th>${nhl ? "PTS" : "W-L"}</th>${odds ? "<th>Playoff %</th>" : ""}</tr></thead>${groups}</table></div><p class="legend">${rules}${marks}</p></div>${srcNote()}`;
+}
+async function picView(lg, t, quiet) {
+  refresh = () => picView(lg, t, true);
+  const label = LEAGUES[lg].label;
+  if (!quiet) main.innerHTML = segNav(lg, "playoffs") + `<div class="head"><h1>${label} Playoffs</h1></div>` + loading(1);
+  const bpi = lg === "nba" ? getJSON("https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/nba/powerindex?region=us&lang=en", 600000).then(bpiOdds, () => null) : null;
+  let d;
+  try { d = await getJSON(API.replace("/site/v2/", "/v2/") + LEAGUES[lg].sport + "/" + lg + "/standings?level=3", 300000); }
+  catch (err) { if (t === token) showError(err, () => picView(lg, t)); return; }
+  if (t !== token) return;
+  const list = divisionsOf(d).flatMap(dv => dv.entries.filter(e => e.team?.id).map(e => {
+    const v = n => Number(statOf(e, n)?.value) || 0, tm = e.team;
+    const w = v("wins"), l = v("losses"), ot = v("otLosses");
+    return { id: String(tm.id), abbr: String(tm.abbreviation || "").toUpperCase(), name: tm.shortDisplayName || tm.displayName || tm.abbreviation, logo: safeUrl(tm.logos?.[0]?.href || tm.logo || ""),
+      conf: picConfOf(dv.conf) || picConfOf(dv.name), div: dv.name, seed: v("playoffSeed"), mark: poClincher(e), w, rec: lg === "nhl" ? `${w}-${l}-${ot}` : `${w}-${l}`,
+      gp: v("gamesPlayed") || w + l + ot, pts: v("points"), rw: v("regWins"), row: v("rotWins"), gd: v("pointDifferential") || v("pointsDiff"), gf: v("pointsFor") };
+  }));
+  if (!list.some(x => x.conf)) { main.innerHTML = segNav(lg, "playoffs") + `<div class="msg"><strong>No playoff picture yet</strong>ESPN has no ${label} standings right now.</div>`; return; }
+  const odds = lg === "nba" ? await bpi : nhlOdds(list);
+  if (t !== token) return;
+  const keep = quiet && picState?.lg === lg ? picState.conf : "";
+  const mine = list.find(x => poIsFav(x, lg))?.conf || "East";
+  picState = { lg, list, odds, conf: keep || mine };
+  drawPic();
+  if (picState.conf === mine) saveView();
+  later(() => picView(lg, t, true), 300000);
+}
+main.addEventListener("click", e => {
+  const b = e.target.closest('[data-act="pic-conf"]');
+  if (!b || !picState) return;
+  picState.conf = b.dataset.c;
+  drawPic();
 });
 
 /* ---------- Sam's NFL picks ---------- */
@@ -1691,7 +1809,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261224012110";
+const BUILD = "20261224040050";
 const VERSION_URL = "../version.json";
 async function checkForUpdate() {
   try {
