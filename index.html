@@ -234,6 +234,7 @@ table.stand td:first-child { min-width: 150px; }
 .stand.po td:first-child { text-align: left; width: 100%; }
 .stand.po tr.grp th { text-align: left; padding-top: 14px; color: var(--fg); }
 .stand.po tbody:first-of-type tr.grp th { padding-top: 6px; }
+.stand.po td.pct, .stand.po th:nth-child(3) { text-align: right; font-weight: 700; padding-left: 10px; }
 .stand .mv { font: 700 11px/1 var(--body); margin-left: 4px; }
 .stand .mv.up { color: #16a34a; } .stand .mv.dn { color: var(--live); }
 .divs .gap { flex-basis: 100%; height: 0; }
@@ -850,12 +851,36 @@ function poMyConf(st) {
 }
 const poIsFav = tm => Object.values(TEAMS).some(f => f.lg === "nfl" && ((f.id && String(f.id) === String(tm.id)) || String(f.abbr || "").toUpperCase() === tm.abbr));
 const poLogo = tm => tm.logo ? `<img class="logo sm" src="${esc(tm.logo)}" alt="" loading="lazy">` : `<span class="logo sm ph"></span>`;
-function poRow(tm, seed, rec, mark, move) {
-  const mv = move > 0 ? `<span class="mv up">▲${move}</span>` : move < 0 ? `<span class="mv dn">▼${-move}</span>` : "";
-  return `<tr${poIsFav(tm) ? ' class="fav"' : ""}><td><span class="tm"><span class="rk">${seed || ""}</span>${poLogo(tm)}<span>${esc(tm.name)}${mark ? ` <b class="cl" title="${esc(CLINCH[mark] || "")}">${esc(mark)}</b>` : ""}</span>${mv}</span></td><td>${esc(rec)}</td></tr>`;
+// Chance to make the playoffs, from ESPN's Football Power Index (FPI) projections.
+// The FPI feed lists its projection numbers without labels, so the playoff column is
+// found by its total: 14 playoff spots means the 32 teams' chances add up to 1400%.
+function poOdds(d) {
+  const rows = (d?.teams || []).map(x => ({ id: String(x.team?.id ?? x.id ?? ""), vals: (x.categories || []).find(c => c.name === "projections")?.values || [] })).filter(r => r.id);
+  if (rows.length < 30) return null;
+  const n = Math.max(...rows.map(r => r.vals.length));
+  for (let i = 0; i < n; i++) {
+    const v = rows.map(r => r.vals[i] == null ? 0 : Number(r.vals[i]));
+    if (v.some(x => !isFinite(x) || x < 0 || x > 100)) continue;
+    const sum = v.reduce((a, b) => a + b, 0);
+    if (Math.abs(sum - 1400) <= 40) { const out = {}; rows.forEach((r, k) => { out[r.id] = v[k]; }); return out; }
+  }
+  return null;
 }
-function poTable(title, rows) {
-  return rows.length ? `<tbody><tr class="grp"><th colspan="2">${esc(title)}</th></tr>${rows.join("")}</tbody>` : "";
+function poPctTxt(v, mark) {
+  if (mark === "e") return "0%";
+  if (mark === "x" || mark === "y" || mark === "z" || mark === "*") return "100%";
+  if (v == null) return "";
+  if (v >= 99.5) return v >= 100 ? "100%" : ">99%";
+  if (v <= 0) return "0%";
+  if (v < 1) return "<1%";
+  return Math.round(v) + "%";
+}
+function poRow(tm, seed, rec, mark, move, odds) {
+  const mv = move > 0 ? `<span class="mv up">▲${move}</span>` : move < 0 ? `<span class="mv dn">▼${-move}</span>` : "";
+  return `<tr${poIsFav(tm) ? ' class="fav"' : ""}><td><span class="tm"><span class="rk">${seed || ""}</span>${poLogo(tm)}<span>${esc(tm.name)}${mark ? ` <b class="cl" title="${esc(CLINCH[mark] || "")}">${esc(mark)}</b>` : ""}</span>${mv}</span></td><td>${esc(rec)}</td>${odds ? `<td class="pct">${esc(poPctTxt(odds[tm.id], mark))}</td>` : ""}</tr>`;
+}
+function poTable(title, rows, cols = 2) {
+  return rows.length ? `<tbody><tr class="grp"><th colspan="${cols}">${esc(title)}</th></tr>${rows.join("")}</tbody>` : "";
 }
 function drawPlayoffs() {
   const st = poState;
@@ -865,16 +890,17 @@ function drawPlayoffs() {
   let body = "";
   if (st.mode === "now") {
     const list = st.current.filter(x => x.conf === conf).sort((a, b) => (a.seed || 99) - (b.seed || 99));
-    const row = x => poRow(st.teams[x.id], x.seed, x.rec, x.mark, 0);
+    const odds = st.odds, nc = odds ? 3 : 2;
+    const row = x => poRow(st.teams[x.id], x.seed, x.rec, x.mark, 0, odds);
     const inn = list.filter(x => x.seed && x.seed <= 7);
     const hunt = list.filter(x => !(x.seed && x.seed <= 7) && x.mark !== "e");
     const out = list.filter(x => !(x.seed && x.seed <= 7) && x.mark === "e");
-    body = `<div class="panel"><h2>${conf} playoff picture</h2><div class="scroll"><table class="stand po"><thead><tr><th>Seed · Team</th><th>W-L</th></tr></thead>`
-      + poTable("Division leaders", inn.filter(x => x.seed <= 4).map(row))
-      + poTable("Wild cards", inn.filter(x => x.seed > 4).map(row))
-      + poTable("In the hunt", hunt.map(x => poRow(st.teams[x.id], "", x.rec, x.mark, 0)))
-      + poTable("Eliminated", out.map(x => poRow(st.teams[x.id], "", x.rec, x.mark, 0)))
-      + `</table></div><p class="legend">z = clinched #1 seed and bye · y = clinched division · x = clinched playoff spot · e = eliminated. Seeds 1–4 are division winners; the #1 seed gets the only bye.</p></div>`;
+    body = `<div class="panel"><h2>${conf} playoff picture</h2><div class="scroll"><table class="stand po"><thead><tr><th>Seed · Team</th><th>W-L</th>${odds ? "<th>Playoff %</th>" : ""}</tr></thead>`
+      + poTable("Division leaders", inn.filter(x => x.seed <= 4).map(row), nc)
+      + poTable("Wild cards", inn.filter(x => x.seed > 4).map(row), nc)
+      + poTable("In the hunt", hunt.map(x => poRow(st.teams[x.id], "", x.rec, x.mark, 0, odds)), nc)
+      + poTable("Eliminated", out.map(x => poRow(st.teams[x.id], "", x.rec, x.mark, 0, odds)), nc)
+      + `</table></div><p class="legend">${odds ? "Playoff % is each team's chance to make the playoffs, from ESPN's Football Power Index. " : ""}z = clinched #1 seed and bye · y = clinched division · x = clinched playoff spot · e = eliminated. Seeds 1–4 are division winners; the #1 seed gets the only bye.</p></div>`;
   } else {
     const left = st.games.filter(g => !g.done);
     const picked = left.filter(g => st.picks[g.id]).length;
@@ -913,6 +939,7 @@ async function playoffsView(t, quiet) {
   if (!quiet) main.innerHTML = segNav("nfl", "playoffs") + `<div class="head"><h1>NFL Playoffs</h1></div>` + loading(2);
   const sAPI = API.replace("/site/v2/", "/v2/") + "football/nfl/standings";
   let st2, st3, sb;
+  const fpi = getJSON("https://site.web.api.espn.com/apis/fitt/v3/sports/football/nfl/powerindex?region=us&lang=en", 600000).then(poOdds, () => null);
   try { [st2, st3, sb] = await Promise.all([getJSON(sAPI, 300000), getJSON(sAPI + "?level=3", 300000), getJSON(base("nfl") + "/scoreboard", 60000)]); }
   catch (err) { if (t === token) showError(err, () => playoffsView(t)); return; }
   if (t !== token) return;
@@ -956,7 +983,9 @@ async function playoffsView(t, quiet) {
   const open = new Set(games.filter(g => !g.done).map(g => g.id));
   Object.keys(picks).forEach(k => { if (!open.has(k)) delete picks[k]; });
   const keep = quiet && poState?.season === season ? poState : null;
-  poState = { season, teams, games, current, picks, conf: keep?.conf || poMyConf({ teams }), mode: keep?.mode || "now", week: keep?.week || curWeek };
+  const odds = await fpi;
+  if (t !== token) return;
+  poState = { season, teams, games, current, picks, odds, conf: keep?.conf || poMyConf({ teams }), mode: keep?.mode || "now", week: keep?.week || curWeek };
   drawPlayoffs();
   if (!keep && poState.mode === "now") saveView();
   later(() => playoffsView(t, true), 300000);
@@ -1614,7 +1643,7 @@ prefetchTeams();
 /* ---------- Auto-update ----------
    The home-screen app can keep an old copy of this page. On open and whenever it comes
    back to the front, ask the site for the current version and reload to a fresh copy. */
-const BUILD = "20261218022015";
+const BUILD = "20261224012110";
 const VERSION_URL = "version.json";
 async function checkForUpdate() {
   try {
